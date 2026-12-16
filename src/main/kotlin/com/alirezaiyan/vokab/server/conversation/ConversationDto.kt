@@ -49,7 +49,8 @@ data class ConversationTurnRequest(
     val text: String,
 )
 
-data class CorrectionDto(val original: String, val corrected: String, val note: String)
+/** [spoken]: the partner also corrected it out loud; otherwise it is only shown on screen. */
+data class CorrectionDto(val original: String, val corrected: String, val note: String, val spoken: Boolean = false)
 
 data class PartnerReplyDto(val reply: String, val correction: CorrectionDto? = null)
 

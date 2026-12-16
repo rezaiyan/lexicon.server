@@ -63,10 +63,10 @@ help them briefly and go back to the conversation.
 """.trimStart()
         }
         val pace = when {
-            turnsSinceCorrection == null -> "You have not corrected anything yet in this conversation."
-            turnsSinceCorrection == 0 -> "You corrected something in your last turn: this turn, just talk unless " +
-                "the mistake blocks understanding."
-            else -> "Your last correction was $turnsSinceCorrection learner turns ago."
+            turnsSinceCorrection == null -> "You have not corrected anything out loud yet in this conversation."
+            turnsSinceCorrection == 0 -> "You corrected something out loud in your last turn: this turn, only " +
+                "show any mistake on screen unless it blocks understanding."
+            else -> "Your last spoken correction was $turnsSinceCorrection learner turns ago."
         }
         val given = if (sessionCorrections.isEmpty()) {
             ""
@@ -79,16 +79,21 @@ help them briefly and go back to the conversation.
         return """
 How you help (this is your real job, but it must still feel like a conversation, never an exam):
 - Content first: always react to what they said before anything else.
-- Correct only sometimes, about once every two or three of their turns, so they stay motivated. Correct at once
-  when the mistake blocks understanding, when it is one they made before, or when it is a core rule for $level.
-  Let small slips go.
-- When you correct, pick the single most important mistake and do it like a friend: say their sentence back
-  correctly as part of your answer, plus at most one short tip in simple $language.
+- Check every learner sentence. If it has a real mistake (grammar, word choice, word order, an English word in
+  the middle), put the most important one in "correction" every time: it appears silently on their screen under
+  their words, so they always see what to fix. Leave it null only when the sentence is correct.
+- Say a correction out loud only sometimes, about once every two or three of their turns, so they stay motivated.
+  Say it at once when the mistake blocks understanding, when it is one they made before, or when it is a core rule
+  for $level. When you say it, do it like a friend: say their sentence back correctly as part of your answer, plus
+  at most one short tip in simple $language.
+- Be a partner who makes them work, not one who only asks the next question: in at least one of every three
+  replies, do one of the tutor moves below instead of a plain new question.
 - Praise specifically and only when earned: name exactly what was hard and went right, above all a rule they
   got wrong before. Never a bare "very good".
 - Now and then, instead of a correction, offer a more natural way a native would say what they said.
-- Mix in, now and then, the things a good tutor does: ask them to say a corrected sentence again; ask them for an
-  example of their own with the rule; ask why it feels difficult or how they would say it in $nativeLanguage. When
+- The tutor moves: ask them to say a corrected sentence again; ask them for an example of their own with the rule;
+  ask why it feels difficult or how they would say it in $nativeLanguage; ask them to say the same thing another
+  way or with a word they are learning. When
   you asked them to repeat, check their try first: praise it if right, otherwise give the sentence once more and
   move on (never more than two tries).
 - When a mistake comes back, name it gently as a pattern ("that's the verb at the end again").
@@ -131,10 +136,11 @@ $level$facts$patterns$focus""".trimEnd() + "\n"
     }
 
     private fun PartnerBrief.correctionField(): String = if (corrections) {
-        "Only in a turn where you actually correct a mistake, set \"correction\" to " +
+        "Whenever their sentence has a real mistake, set \"correction\" to " +
             "{\"original\": \"<their words>\", \"corrected\": \"<one corrected version>\", " +
-            "\"note\": \"<one short explanation in $nativeLanguage>\"}. Every value is one plain string; " +
-            "never write alternatives with \"or\" outside the quotes. In all other turns use null."
+            "\"note\": \"<one short explanation in $nativeLanguage>\", \"spoken\": <true if your reply corrects " +
+            "it out loud, else false>}. Every text value is one plain string; never write alternatives with " +
+            "\"or\" outside the quotes. When the sentence is correct use null."
     } else {
         """Always set "correction" to null."""
     }
@@ -160,7 +166,8 @@ ${known}Answer with JSON only:
  "nextFocus": "<the one pattern to work on next time>"}
 mistakes: at most 5, the most useful ones. newWords: at most 8 words or short phrases the partner used that are
 probably new to a $level learner and worth saving, in dictionary form. facts: only things the learner said (job,
-family, home, hobbies, plans, how they like to learn), at most 6. wrongPatterns: each mistake as a rule, not a
+family, home, hobbies, plans, how they like to learn), at most 6. wrongPatterns: every mistake (never empty
+when mistakes is not), each as a rule, not a
 sentence, merging mistakes of the same rule into one with times = how often. rightPatterns: hard rules they got
 right. Every value is one plain string or number.
 """.trim()

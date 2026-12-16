@@ -275,7 +275,8 @@ class ConversationServiceIntegrationTest {
     @Test
     fun `a turn tells the partner which corrections it already gave`() {
         val session = start()
-        ai.answers += """{"reply": "Gern!", "correction": {"original": "Ich möchten", "corrected": "Ich möchte", "note": "x"}}"""
+        ai.answers += """{"reply": "Gern!", "correction": """ +
+            """{"original": "Ich möchten", "corrected": "Ich möchte", "note": "x", "spoken": true}}"""
         service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Ich möchten Kaffee"))
         ai.answers += """{"reply": "Toll!", "correction": null}"""
 
@@ -283,7 +284,23 @@ class ConversationServiceIntegrationTest {
 
         val system = ai.calls.last().first
         assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
-        assertTrue("You corrected something in your last turn" in system, system)
+        assertTrue("You corrected something out loud in your last turn" in system, system)
+    }
+
+    @Test
+    fun `a correction shown only on screen does not count as spoken`() {
+        val session = start()
+        ai.answers += """{"reply": "Gern!", "correction": """ +
+            """{"original": "Ich möchten", "corrected": "Ich möchte", "note": "x", "spoken": false}}"""
+        val shown = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Ich möchten"))
+        ai.answers += """{"reply": "Toll!", "correction": null}"""
+
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Mit Milch"))
+
+        assertEquals("Ich möchte", shown.correction?.corrected)
+        val system = ai.calls.last().first
+        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
+        assertTrue("not corrected anything out loud yet" in system, system)
     }
 
     @Test

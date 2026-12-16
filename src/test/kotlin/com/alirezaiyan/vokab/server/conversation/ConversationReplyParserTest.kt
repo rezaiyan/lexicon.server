@@ -78,6 +78,19 @@ class ConversationReplyParserTest {
     }
 
     @Test
+    fun `review without patterns remembers its mistakes`() {
+        // Seen in production: mistakes listed, wrongPatterns left out, so nothing was remembered.
+        val review = ConversationReplyParser.parseReview(
+            """{"summary": "Ok.", "mistakes": [{"original": "jede Freitag", "corrected": "jeden Freitag",
+                "note": "Freitag is masculine. Use jeden."}]}""",
+        )
+
+        val mistake = review?.lessons?.wrong?.single()
+        assertEquals("Freitag is masculine", mistake?.pattern)
+        assertEquals("jede Freitag -> jeden Freitag", mistake?.example)
+    }
+
+    @Test
     fun `json without a readable reply is never spoken`() {
         assertNull(ConversationReplyParser.parseReply("""{"correction": {"original": "a" or "b"}}"""))
     }

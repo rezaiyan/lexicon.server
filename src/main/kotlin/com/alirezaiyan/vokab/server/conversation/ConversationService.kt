@@ -202,7 +202,10 @@ class ConversationService(
             .take(MAX_FOCUS_WORDS)
 
     private fun ConversationSession.brief(history: List<ConversationTurn>): PartnerBrief {
-        val lastCorrected = history.indexOfLast { it.correction != null }
+        val corrections = history.map { turn ->
+            turn.correction?.let { conversationMapper.readValue<CorrectionDto>(it) }
+        }
+        val lastCorrected = corrections.indexOfLast { it?.spoken == true }
         return PartnerBrief(
             language = ConversationInput.displayName(language),
             nativeLanguage = ConversationInput.displayName(nativeLanguage),
@@ -211,9 +214,7 @@ class ConversationService(
             corrections = optCorrections,
             focusWords = focusWordList(),
             memory = memoryService.load(userId, language),
-            sessionCorrections = history.mapNotNull { turn ->
-                turn.correction?.let { conversationMapper.readValue<CorrectionDto>(it) }
-            },
+            sessionCorrections = corrections.filterNotNull(),
             turnsSinceCorrection = if (lastCorrected < 0) null else history.size - 1 - lastCorrected,
         )
     }

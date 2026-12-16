@@ -2115,9 +2115,12 @@
           },
           "original" : {
             "type" : "string"
+          },
+          "spoken" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "corrected", "note", "original" ],
+        "required" : [ "corrected", "note", "original", "spoken" ],
         "type" : "object"
       },
       "CreateTagRequest" : {

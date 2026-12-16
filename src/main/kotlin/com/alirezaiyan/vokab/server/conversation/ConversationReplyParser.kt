@@ -15,9 +15,15 @@ private const val MAX_FIELD = 400
 private const val MAX_MISTAKES = 5
 private const val MAX_NEW_WORDS = 8
 private const val MAX_FACTS = 6
+private const val MAX_PATTERN_NAME = 80
 private val CEFR_LEVELS = setOf("A1", "A2", "B1", "B2", "C1", "C2")
 
-private data class RawCorrection(val original: String? = null, val corrected: String? = null, val note: String? = null)
+private data class RawCorrection(
+    val original: String? = null,
+    val corrected: String? = null,
+    val note: String? = null,
+    val spoken: Boolean? = null,
+)
 
 private data class RawReply(val reply: String? = null, val correction: RawCorrection? = null)
 
@@ -70,18 +76,27 @@ internal object ConversationReplyParser {
 
     fun parseReview(raw: String): SessionReview? {
         val parsed = readJson(raw, RawRecap::class.java) ?: return null
+        val recap = recapOf(parsed)
+        val wrong = parsed.wrongPatterns.orEmpty().mapNotNull { m ->
+            val pattern = m.pattern.orEmpty().trim().take(MAX_FIELD)
+            val example = m.example.orEmpty().trim().take(MAX_FIELD)
+            if (pattern.isEmpty()) null else SessionMistake(pattern, example, m.times ?: 1)
+        }
         val lessons = SessionLessons(
             facts = parsed.facts.orEmpty().mapNotNull { it.cleanLine() }.take(MAX_FACTS),
-            wrong = parsed.wrongPatterns.orEmpty().mapNotNull { m ->
-                val pattern = m.pattern.orEmpty().trim().take(MAX_FIELD)
-                val example = m.example.orEmpty().trim().take(MAX_FIELD)
-                if (pattern.isEmpty()) null else SessionMistake(pattern, example, m.times ?: 1)
-            },
+            // The model sometimes lists mistakes but forgets the patterns: remember those mistakes anyway.
+            wrong = wrong.ifEmpty { recap?.mistakes.orEmpty().map { it.asMistake() } },
             right = parsed.rightPatterns.orEmpty().mapNotNull { it.cleanLine() },
             level = parsed.level?.trim()?.uppercase()?.takeIf { it in CEFR_LEVELS },
             nextFocus = parsed.nextFocus.cleanLine(),
         )
-        return SessionReview(recapOf(parsed), lessons)
+        return SessionReview(recap, lessons)
+    }
+
+    /** A recap mistake as a pattern: the note's first sentence names the rule. */
+    private fun CorrectionDto.asMistake(): SessionMistake {
+        val rule = note.substringBefore(". ").trim().trimEnd('.').ifEmpty { corrected }.take(MAX_PATTERN_NAME)
+        return SessionMistake(rule, "$original -> $corrected".take(MAX_FIELD), 1)
     }
 
     private fun recapOf(parsed: RawRecap): RecapDto? {
@@ -116,7 +131,7 @@ internal object ConversationReplyParser {
         val o = original.orEmpty().trim().take(MAX_FIELD)
         val c = corrected.orEmpty().trim().take(MAX_FIELD)
         if (o.isEmpty() || c.isEmpty() || o.equals(c, ignoreCase = true)) return null
-        return CorrectionDto(original = o, corrected = c, note = note.orEmpty().trim().take(MAX_FIELD))
+        return CorrectionDto(o, c, note.orEmpty().trim().take(MAX_FIELD), spoken = spoken == true)
     }
 
     private fun <T> readJson(raw: String, type: Class<T>): T? {

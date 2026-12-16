@@ -100,7 +100,8 @@ $given""".trimStart()
     }
 
     private fun PartnerBrief.memorySection(): String {
-        if (memory.facts.isEmpty() && memory.patterns.isEmpty()) return ""
+        if (memory.facts.isEmpty() && memory.patterns.isEmpty() && memory.level == null) return ""
+        val level = memory.level?.let { "Last time they spoke at about level $it.\n" }.orEmpty()
         val facts = if (memory.facts.isEmpty()) {
             ""
         } else {
@@ -119,7 +120,7 @@ $given""".trimStart()
             .orEmpty()
         return """
 You have talked before (${memory.sessions} conversations). Use it like a friend who remembers, naturally:
-$facts$patterns$focus""".trimEnd() + "\n"
+$level$facts$patterns$focus""".trimEnd() + "\n"
     }
 
     private fun PartnerBrief.focusSection(): String = if (focusWords.isEmpty()) {
@@ -155,6 +156,7 @@ ${known}Answer with JSON only:
  "facts": ["<a short fact the learner said about themselves, in $nativeLanguage>"],
  "wrongPatterns": [{"pattern": "<the rule, in $nativeLanguage, a few words>", "example": "<their words -> correct>", "times": 1}],
  "rightPatterns": ["<name of a known or new pattern they used correctly>"],
+ "level": "<CEFR level A1..C2 the learner actually showed>",
  "nextFocus": "<the one pattern to work on next time>"}
 mistakes: at most 5, the most useful ones. newWords: at most 8 words or short phrases the partner used that are
 probably new to a $level learner and worth saving, in dictionary form. facts: only things the learner said (job,

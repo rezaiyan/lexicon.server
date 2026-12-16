@@ -15,7 +15,6 @@ import tools.jackson.module.kotlin.readValue
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 import java.util.Locale
 
 private val logger = KotlinLogging.logger {}
@@ -31,7 +30,7 @@ private val logger = KotlinLogging.logger {}
 class ConversationService(
     private val sessionRepository: ConversationSessionRepository,
     private val turnRepository: ConversationTurnRepository,
-    private val memoryRepository: LearnerMemoryRepository,
+    private val memoryService: LearnerMemoryService,
     private val aiClient: AiClient,
     private val wordQueryService: WordQueryService,
     private val clock: Clock,
@@ -54,7 +53,7 @@ class ConversationService(
             scenario = request.scenario,
             corrections = request.options.corrections,
             focusWords = focusWords,
-            memory = memory(userId, language),
+            memory = memoryService.load(userId, language),
             sessionCorrections = emptyList(),
             turnsSinceCorrection = null,
         )
@@ -124,7 +123,7 @@ class ConversationService(
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
 
         val turns = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
-        val memory = memory(userId, session.language)
+        val memory = memoryService.load(userId, session.language)
         // Reviewed even with the recap off: it is also how the partner remembers the learner.
         val review = if (turns.isNotEmpty()) reviewFor(session, turns, memory) else null
         val recap = review?.recap?.takeIf { session.optRecap }
@@ -133,7 +132,11 @@ class ConversationService(
             fresh.status = ConversationStatus.ENDED
             fresh.endedAt = Instant.now(clock)
             fresh.recap = recap?.let(conversationMapper::writeValueAsString)
-            review?.let { remember(userId, session.language, memory, it.lessons) }
+            review?.let {
+                // Without an estimate, the level they chose is the best guess.
+                val lessons = it.lessons.copy(level = it.lessons.level ?: session.level)
+                memoryService.remember(userId, session.language, lessons)
+            }
         }
         logger.info { "Conversation $sessionId ended after ${turns.size} turns" }
         return EndConversationResponse(recap)
@@ -163,32 +166,6 @@ class ConversationService(
         aiClient.chat(system, listOf(ChatMessage(ChatMessage.Role.USER, transcript)), AiOperation.CONVERSATION_RECAP)
             ?.let(ConversationReplyParser::parseReview)
     }.onFailure { logger.warn(it) { "Review of conversation ${session.id} failed" } }.getOrNull()
-
-    // ── Learner memory ───────────────────────────────────────────────────────────────────────
-
-    private fun memory(userId: Long, language: String): LearnerMemory =
-        memoryRepository.findByUserIdAndLanguage(userId, language)?.let {
-            LearnerMemory(
-                facts = conversationMapper.readValue(it.facts),
-                patterns = conversationMapper.readValue(it.patterns),
-                nextFocus = it.nextFocus,
-                sessions = it.sessions,
-            )
-        } ?: LearnerMemory()
-
-    /** Call inside a write transaction. */
-    private fun remember(userId: Long, language: String, memory: LearnerMemory, lessons: SessionLessons) {
-        val merged = LearnerMemoryMerge.merge(memory, lessons, LocalDate.now(clock))
-        val now = Instant.now(clock)
-        val entity = memoryRepository.findByUserIdAndLanguage(userId, language)
-            ?: LearnerMemoryEntity(userId = userId, language = language, facts = "[]", patterns = "[]", updatedAt = now)
-        entity.facts = conversationMapper.writeValueAsString(merged.facts)
-        entity.patterns = conversationMapper.writeValueAsString(merged.patterns)
-        entity.nextFocus = merged.nextFocus
-        entity.sessions = merged.sessions
-        entity.updatedAt = now
-        memoryRepository.save(entity)
-    }
 
     /** Opening cue and reply, then the latest exchanges; always starts with a user message. */
     private fun historyMessages(session: ConversationSession, turns: List<ConversationTurn>): List<ChatMessage> {
@@ -233,7 +210,7 @@ class ConversationService(
             scenario = scenario,
             corrections = optCorrections,
             focusWords = focusWordList(),
-            memory = memory(userId, language),
+            memory = memoryService.load(userId, language),
             sessionCorrections = history.mapNotNull { turn ->
                 turn.correction?.let { conversationMapper.readValue<CorrectionDto>(it) }
             },

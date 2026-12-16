@@ -69,6 +69,7 @@ class ConversationServiceIntegrationTest {
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var sessions: ConversationSessionRepository
     @Autowired lateinit var clock: Clock
+    @Autowired lateinit var memoryService: LearnerMemoryService
 
     private lateinit var user: User
     private lateinit var other: User
@@ -243,6 +244,32 @@ class ConversationServiceIntegrationTest {
         assertTrue("Works as a software developer" in system, system)
         assertTrue("Verb in second position: Heute ich habe -> Heute habe ich (2 times)" in system, system)
         assertTrue("Today's focus: Verb in second position" in system, system)
+        assertTrue("about level A2" in system, system)
+    }
+
+    @Test
+    fun `the learner can read and erase what the partner remembers`() {
+        val session = start()
+        ai.answers += """{"reply": "Schön!", "correction": null}"""
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Ich habe einen Hund"))
+        ai.answers += """{"summary": "Dogs.", "facts": ["Has a dog", "Lives in Vienna"], "level": "b1",
+            "wrongPatterns": [{"pattern": "Neuter articles", "example": "meine Büro -> mein Büro", "times": 1}]}"""
+        service.end(user.requireId(), session.sessionId)
+
+        val remembered = memoryService.get(user.requireId(), "de")
+        assertEquals(listOf("Has a dog", "Lives in Vienna"), remembered.facts)
+        assertEquals("B1", remembered.level)
+
+        val afterForget = memoryService.forget(
+            user.requireId(),
+            ForgetMemoryRequest(language = "de", fact = "has a dog", pattern = "Neuter articles"),
+        )
+        assertEquals(listOf("Lives in Vienna"), afterForget.facts)
+        assertEquals(emptyList(), afterForget.patterns)
+
+        memoryService.clear(user.requireId(), "de")
+        assertEquals(0, memoryService.get(user.requireId(), "de").sessions)
+        assertEquals(emptyList(), memoryService.get(other.requireId(), "de").facts)
     }
 
     @Test

@@ -18,6 +18,8 @@ data class MistakePattern(
 data class LearnerMemory(
     val facts: List<String> = emptyList(),
     val patterns: List<MistakePattern> = emptyList(),
+    /** CEFR level the learner showed last time. */
+    val level: String? = null,
     val nextFocus: String? = null,
     val sessions: Int = 0,
 )
@@ -30,6 +32,7 @@ data class SessionLessons(
     val facts: List<String> = emptyList(),
     val wrong: List<SessionMistake> = emptyList(),
     val right: List<String> = emptyList(),
+    val level: String? = null,
     val nextFocus: String? = null,
 )
 
@@ -68,6 +71,7 @@ internal object LearnerMemoryMerge {
         return LearnerMemory(
             facts = facts,
             patterns = byKey.values.sortedByDescending { it.count }.take(MAX_PATTERNS),
+            level = lessons.level ?: memory.level,
             nextFocus = lessons.nextFocus?.trim()?.ifEmpty { null } ?: memory.nextFocus,
             sessions = memory.sessions + 1,
         )

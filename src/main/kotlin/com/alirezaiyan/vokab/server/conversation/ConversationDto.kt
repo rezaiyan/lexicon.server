@@ -68,3 +68,25 @@ data class RecapDto(
 )
 
 data class EndConversationResponse(val recap: RecapDto?)
+
+data class MistakePatternDto(val pattern: String, val example: String, val count: Int)
+
+/** What the partner remembers about the learner in one language. */
+data class LearnerMemoryDto(
+    val language: String,
+    val level: String?,
+    val facts: List<String>,
+    val patterns: List<MistakePatternDto>,
+    val nextFocus: String?,
+    val sessions: Int,
+)
+
+/** Removes one remembered fact and/or one mistake pattern. */
+data class ForgetMemoryRequest(
+    @field:NotBlank @field:Size(max = MAX_LANGUAGE)
+    val language: String,
+    @field:Size(max = MAX_UTTERANCE_LENGTH)
+    val fact: String? = null,
+    @field:Size(max = MAX_UTTERANCE_LENGTH)
+    val pattern: String? = null,
+)

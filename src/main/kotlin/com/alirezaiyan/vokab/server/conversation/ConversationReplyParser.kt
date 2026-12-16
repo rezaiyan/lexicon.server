@@ -15,6 +15,7 @@ private const val MAX_FIELD = 400
 private const val MAX_MISTAKES = 5
 private const val MAX_NEW_WORDS = 8
 private const val MAX_FACTS = 6
+private val CEFR_LEVELS = setOf("A1", "A2", "B1", "B2", "C1", "C2")
 
 private data class RawCorrection(val original: String? = null, val corrected: String? = null, val note: String? = null)
 
@@ -31,6 +32,7 @@ private data class RawRecap(
     val facts: List<String?>? = null,
     val wrongPatterns: List<RawMistake>? = null,
     val rightPatterns: List<String?>? = null,
+    val level: String? = null,
     val nextFocus: String? = null,
 )
 
@@ -76,6 +78,7 @@ internal object ConversationReplyParser {
                 if (pattern.isEmpty()) null else SessionMistake(pattern, example, m.times ?: 1)
             },
             right = parsed.rightPatterns.orEmpty().mapNotNull { it.cleanLine() },
+            level = parsed.level?.trim()?.uppercase()?.takeIf { it in CEFR_LEVELS },
             nextFocus = parsed.nextFocus.cleanLine(),
         )
         return SessionReview(recapOf(parsed), lessons)

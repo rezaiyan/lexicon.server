@@ -135,6 +135,10 @@ class LearnerMemoryEntity(
     @Column(nullable = false)
     var patterns: String,
 
+    /** CEFR level the learner showed last time. */
+    @Column(length = 8)
+    var level: String? = null,
+
     @Column(name = "next_focus")
     var nextFocus: String? = null,
 

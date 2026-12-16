@@ -361,6 +361,28 @@
         "required" : [ "success" ],
         "type" : "object"
       },
+      "ApiResponseLearnerMemoryDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/LearnerMemoryDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
       "ApiResponseListAccuracyByLevelResponse" : {
         "properties" : {
           "code" : {
@@ -2451,6 +2473,27 @@
         "required" : [ "featureFlags", "userAccess" ],
         "type" : "object"
       },
+      "ForgetMemoryRequest" : {
+        "properties" : {
+          "fact" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : [ "string", "null" ]
+          },
+          "language" : {
+            "maxLength" : 16,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "pattern" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "language" ],
+        "type" : "object"
+      },
       "GoogleAuthRequest" : {
         "properties" : {
           "idToken" : {
@@ -2717,6 +2760,37 @@
         "required" : [ "entries" ],
         "type" : "object"
       },
+      "LearnerMemoryDto" : {
+        "properties" : {
+          "facts" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "language" : {
+            "type" : "string"
+          },
+          "level" : {
+            "type" : [ "string", "null" ]
+          },
+          "nextFocus" : {
+            "type" : [ "string", "null" ]
+          },
+          "patterns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MistakePatternDto"
+            },
+            "type" : "array"
+          },
+          "sessions" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "facts", "language", "patterns", "sessions" ],
+        "type" : "object"
+      },
       "LevelCountDto" : {
         "properties" : {
           "level" : {
@@ -2952,6 +3026,22 @@
           }
         },
         "required" : [ "value" ],
+        "type" : "object"
+      },
+      "MistakePatternDto" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "example" : {
+            "type" : "string"
+          },
+          "pattern" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "count", "example", "pattern" ],
         "type" : "object"
       },
       "MonthlyStatsResponse" : {
@@ -7345,6 +7435,84 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseStartConversationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
+      }
+    },
+    "/api/v1/conversations/memory" : {
+      "delete" : {
+        "operationId" : "clearMemory",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "language",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
+      },
+      "get" : {
+        "operationId" : "memory",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "language",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLearnerMemoryDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
+      }
+    },
+    "/api/v1/conversations/memory/forget" : {
+      "post" : {
+        "operationId" : "forget",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ForgetMemoryRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLearnerMemoryDto"
                 }
               }
             },

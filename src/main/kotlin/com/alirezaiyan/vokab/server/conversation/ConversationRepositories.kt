@@ -16,3 +16,8 @@ interface ConversationTurnRepository : JpaRepository<ConversationTurn, Long> {
 
     fun findAllBySessionIdOrderBySeq(sessionId: Long): List<ConversationTurn>
 }
+
+@Repository
+interface LearnerMemoryRepository : JpaRepository<LearnerMemoryEntity, Long> {
+    fun findByUserIdAndLanguage(userId: Long, language: String): LearnerMemoryEntity?
+}

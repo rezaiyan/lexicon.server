@@ -94,6 +94,7 @@ class ConversationServiceIntegrationTest {
 
     private fun clear() {
         jdbc.update("DELETE FROM conversation_sessions")
+        jdbc.update("DELETE FROM conversation_learner_memory")
     }
 
     private fun start(clientId: String = "s-1", corrections: Boolean = true): StartConversationResponse {
@@ -223,6 +224,39 @@ class ConversationServiceIntegrationTest {
 
         assertNull(service.end(user.requireId(), session.sessionId).recap)
         assertEquals(1, ai.calls.size)
+    }
+
+    @Test
+    fun `the next conversation remembers facts and mistake patterns from the last one`() {
+        val first = start("s-1")
+        ai.answers += """{"reply": "Schön!", "correction": null}"""
+        service.turn(user.requireId(), first.sessionId, ConversationTurnRequest("t-1", "Heute ich habe gearbeitet"))
+        ai.answers += """{"summary": "Work talk.", "mistakes": [], "newWords": [],
+            "facts": ["Works as a software developer"],
+            "wrongPatterns": [{"pattern": "Verb in second position", "example": "Heute ich habe -> Heute habe ich", "times": 2}],
+            "rightPatterns": [], "nextFocus": "Verb in second position"}"""
+        service.end(user.requireId(), first.sessionId)
+
+        start("s-2")
+
+        val system = ai.calls.last().first
+        assertTrue("Works as a software developer" in system, system)
+        assertTrue("Verb in second position: Heute ich habe -> Heute habe ich (2 times)" in system, system)
+        assertTrue("Today's focus: Verb in second position" in system, system)
+    }
+
+    @Test
+    fun `a turn tells the partner which corrections it already gave`() {
+        val session = start()
+        ai.answers += """{"reply": "Gern!", "correction": {"original": "Ich möchten", "corrected": "Ich möchte", "note": "x"}}"""
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Ich möchten Kaffee"))
+        ai.answers += """{"reply": "Toll!", "correction": null}"""
+
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Mit Milch"))
+
+        val system = ai.calls.last().first
+        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
+        assertTrue("You corrected something in your last turn" in system, system)
     }
 
     @Test

@@ -15,6 +15,7 @@ import tools.jackson.module.kotlin.readValue
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Locale
 
 private val logger = KotlinLogging.logger {}
@@ -30,6 +31,7 @@ private val logger = KotlinLogging.logger {}
 class ConversationService(
     private val sessionRepository: ConversationSessionRepository,
     private val turnRepository: ConversationTurnRepository,
+    private val memoryRepository: LearnerMemoryRepository,
     private val aiClient: AiClient,
     private val wordQueryService: WordQueryService,
     private val clock: Clock,
@@ -45,10 +47,21 @@ class ConversationService(
         val nativeLanguage = ConversationInput.languageCode(request.nativeLanguage)
         val level = ConversationInput.level(request.level)
         val focusWords = if (request.options.dueWords) focusWords(userId, language) else emptyList()
-        val system = systemPrompt(
-            language, nativeLanguage, level, request.scenario, request.options.corrections, focusWords,
+        val brief = PartnerBrief(
+            language = ConversationInput.displayName(language),
+            nativeLanguage = ConversationInput.displayName(nativeLanguage),
+            level = level,
+            scenario = request.scenario,
+            corrections = request.options.corrections,
+            focusWords = focusWords,
+            memory = memory(userId, language),
+            sessionCorrections = emptyList(),
+            turnsSinceCorrection = null,
         )
-        val opening = reply(system, listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)))
+        val opening = reply(
+            ConversationPrompts.system(brief),
+            listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
+        )
 
         val now = Instant.now(clock)
         val session = write {
@@ -84,7 +97,7 @@ class ConversationService(
         val text = request.text.trim()
         val history = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
         val messages = historyMessages(session, history) + ChatMessage(ChatMessage.Role.USER, text)
-        val reply = reply(session.systemPrompt(), messages)
+        val reply = reply(ConversationPrompts.system(session.brief(history)), messages)
 
         return write {
             val fresh = sessionRepository.findById(sessionId).orElseThrow()
@@ -111,12 +124,16 @@ class ConversationService(
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
 
         val turns = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
-        val recap = if (session.optRecap && turns.isNotEmpty()) recapFor(session, turns) else null
+        val memory = memory(userId, session.language)
+        // Reviewed even with the recap off: it is also how the partner remembers the learner.
+        val review = if (turns.isNotEmpty()) reviewFor(session, turns, memory) else null
+        val recap = review?.recap?.takeIf { session.optRecap }
         write {
             val fresh = sessionRepository.findById(sessionId).orElseThrow()
             fresh.status = ConversationStatus.ENDED
             fresh.endedAt = Instant.now(clock)
             fresh.recap = recap?.let(conversationMapper::writeValueAsString)
+            review?.let { remember(userId, session.language, memory, it.lessons) }
         }
         logger.info { "Conversation $sessionId ended after ${turns.size} turns" }
         return EndConversationResponse(recap)
@@ -131,16 +148,47 @@ class ConversationService(
             ?: throw UpstreamServiceException("Conversation model returned nothing speakable")
     }
 
-    private fun recapFor(session: ConversationSession, turns: List<ConversationTurn>): RecapDto? = runCatching {
+    private fun reviewFor(
+        session: ConversationSession,
+        turns: List<ConversationTurn>,
+        memory: LearnerMemory,
+    ): SessionReview? = runCatching {
         val system = ConversationPrompts.recapSystem(
             ConversationInput.displayName(session.language),
             ConversationInput.displayName(session.nativeLanguage),
             session.level,
+            memory.patterns.map { it.pattern },
         )
         val transcript = ConversationPrompts.transcript(session.opening, turns)
         aiClient.chat(system, listOf(ChatMessage(ChatMessage.Role.USER, transcript)), AiOperation.CONVERSATION_RECAP)
-            ?.let(ConversationReplyParser::parseRecap)
-    }.onFailure { logger.warn(it) { "Recap for conversation ${session.id} failed" } }.getOrNull()
+            ?.let(ConversationReplyParser::parseReview)
+    }.onFailure { logger.warn(it) { "Review of conversation ${session.id} failed" } }.getOrNull()
+
+    // ── Learner memory ───────────────────────────────────────────────────────────────────────
+
+    private fun memory(userId: Long, language: String): LearnerMemory =
+        memoryRepository.findByUserIdAndLanguage(userId, language)?.let {
+            LearnerMemory(
+                facts = conversationMapper.readValue(it.facts),
+                patterns = conversationMapper.readValue(it.patterns),
+                nextFocus = it.nextFocus,
+                sessions = it.sessions,
+            )
+        } ?: LearnerMemory()
+
+    /** Call inside a write transaction. */
+    private fun remember(userId: Long, language: String, memory: LearnerMemory, lessons: SessionLessons) {
+        val merged = LearnerMemoryMerge.merge(memory, lessons, LocalDate.now(clock))
+        val now = Instant.now(clock)
+        val entity = memoryRepository.findByUserIdAndLanguage(userId, language)
+            ?: LearnerMemoryEntity(userId = userId, language = language, facts = "[]", patterns = "[]", updatedAt = now)
+        entity.facts = conversationMapper.writeValueAsString(merged.facts)
+        entity.patterns = conversationMapper.writeValueAsString(merged.patterns)
+        entity.nextFocus = merged.nextFocus
+        entity.sessions = merged.sessions
+        entity.updatedAt = now
+        memoryRepository.save(entity)
+    }
 
     /** Opening cue and reply, then the latest exchanges; always starts with a user message. */
     private fun historyMessages(session: ConversationSession, turns: List<ConversationTurn>): List<ChatMessage> {
@@ -176,26 +224,22 @@ class ConversationService(
             .distinct()
             .take(MAX_FOCUS_WORDS)
 
-    private fun ConversationSession.systemPrompt(): String = systemPrompt(
-        language, nativeLanguage, level, scenario, optCorrections, focusWordList(),
-    )
-
-    @Suppress("LongParameterList") // one parameter per prompt variable
-    private fun systemPrompt(
-        language: String,
-        nativeLanguage: String,
-        level: String,
-        scenario: Scenario,
-        corrections: Boolean,
-        focusWords: List<String>,
-    ) = ConversationPrompts.system(
-        ConversationInput.displayName(language),
-        ConversationInput.displayName(nativeLanguage),
-        level,
-        scenario,
-        corrections,
-        focusWords,
-    )
+    private fun ConversationSession.brief(history: List<ConversationTurn>): PartnerBrief {
+        val lastCorrected = history.indexOfLast { it.correction != null }
+        return PartnerBrief(
+            language = ConversationInput.displayName(language),
+            nativeLanguage = ConversationInput.displayName(nativeLanguage),
+            level = level,
+            scenario = scenario,
+            corrections = optCorrections,
+            focusWords = focusWordList(),
+            memory = memory(userId, language),
+            sessionCorrections = history.mapNotNull { turn ->
+                turn.correction?.let { conversationMapper.readValue<CorrectionDto>(it) }
+            },
+            turnsSinceCorrection = if (lastCorrected < 0) null else history.size - 1 - lastCorrected,
+        )
+    }
 
     @Suppress("UNCHECKED_CAST") // execute() is typed T? only because the callback may return null
     private fun <T> write(block: () -> T): T = writeTx.execute { block() } as T

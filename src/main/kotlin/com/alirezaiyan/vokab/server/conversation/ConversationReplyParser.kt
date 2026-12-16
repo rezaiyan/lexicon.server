@@ -14,6 +14,7 @@ internal val conversationMapper = jacksonMapperBuilder()
 private const val MAX_FIELD = 400
 private const val MAX_MISTAKES = 5
 private const val MAX_NEW_WORDS = 8
+private const val MAX_FACTS = 6
 
 private data class RawCorrection(val original: String? = null, val corrected: String? = null, val note: String? = null)
 
@@ -21,11 +22,20 @@ private data class RawReply(val reply: String? = null, val correction: RawCorrec
 
 private data class RawWord(val term: String? = null, val translation: String? = null)
 
+private data class RawMistake(val pattern: String? = null, val example: String? = null, val times: Int? = null)
+
 private data class RawRecap(
     val summary: String? = null,
     val mistakes: List<RawCorrection>? = null,
     val newWords: List<RawWord>? = null,
+    val facts: List<String?>? = null,
+    val wrongPatterns: List<RawMistake>? = null,
+    val rightPatterns: List<String?>? = null,
+    val nextFocus: String? = null,
 )
+
+/** The end-of-session review: the learner's recap and what the partner should remember. */
+data class SessionReview(val recap: RecapDto?, val lessons: SessionLessons)
 
 /** Markdown bold keeps its words; it must be unwrapped before `*action*` stage directions are removed. */
 private val BOLD = Regex("""\*\*([^*]+)\*\*""")
@@ -54,8 +64,24 @@ internal object ConversationReplyParser {
         return PartnerReplyDto(reply = text, correction = parsed?.correction?.clean())
     }
 
-    fun parseRecap(raw: String): RecapDto? {
+    fun parseRecap(raw: String): RecapDto? = parseReview(raw)?.recap
+
+    fun parseReview(raw: String): SessionReview? {
         val parsed = readJson(raw, RawRecap::class.java) ?: return null
+        val lessons = SessionLessons(
+            facts = parsed.facts.orEmpty().mapNotNull { it.cleanLine() }.take(MAX_FACTS),
+            wrong = parsed.wrongPatterns.orEmpty().mapNotNull { m ->
+                val pattern = m.pattern.orEmpty().trim().take(MAX_FIELD)
+                val example = m.example.orEmpty().trim().take(MAX_FIELD)
+                if (pattern.isEmpty()) null else SessionMistake(pattern, example, m.times ?: 1)
+            },
+            right = parsed.rightPatterns.orEmpty().mapNotNull { it.cleanLine() },
+            nextFocus = parsed.nextFocus.cleanLine(),
+        )
+        return SessionReview(recapOf(parsed), lessons)
+    }
+
+    private fun recapOf(parsed: RawRecap): RecapDto? {
         val summary = parsed.summary.orEmpty().trim().take(MAX_FIELD * 2)
         val mistakes = parsed.mistakes.orEmpty().mapNotNull { it.clean() }.take(MAX_MISTAKES)
         val seen = mutableSetOf<String>()
@@ -80,6 +106,8 @@ internal object ConversationReplyParser {
             .replace(WHITESPACE, " ")
             .trim()
             .take(MAX_FIELD)
+
+    private fun String?.cleanLine(): String? = this?.trim()?.take(MAX_FIELD)?.ifEmpty { null }
 
     private fun RawCorrection.clean(): CorrectionDto? {
         val o = original.orEmpty().trim().take(MAX_FIELD)

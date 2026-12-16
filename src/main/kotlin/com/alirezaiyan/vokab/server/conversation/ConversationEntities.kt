@@ -112,3 +112,35 @@ class ConversationTurn(
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,
 ) : JpaEntity<Long>()
+
+/** What the partner remembers about a learner in one language, carried from session to session. */
+@Entity
+@Table(name = "conversation_learner_memory")
+class LearnerMemoryEntity(
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    override val id: Long? = null,
+
+    @Column(name = "user_id", nullable = false, updatable = false)
+    val userId: Long,
+
+    @Column(nullable = false, length = 16, updatable = false)
+    val language: String,
+
+    /** JSON array of strings. */
+    @Column(nullable = false)
+    var facts: String,
+
+    /** JSON array of [MistakePattern]. */
+    @Column(nullable = false)
+    var patterns: String,
+
+    @Column(name = "next_focus")
+    var nextFocus: String? = null,
+
+    @Column(nullable = false)
+    var sessions: Int = 0,
+
+    @Column(name = "updated_at", nullable = false)
+    var updatedAt: Instant,
+) : JpaEntity<Long>()

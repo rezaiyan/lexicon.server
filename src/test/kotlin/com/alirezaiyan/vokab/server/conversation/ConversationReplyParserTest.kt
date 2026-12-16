@@ -67,4 +67,18 @@ class ConversationReplyParserTest {
     fun `unreadable recap gives null`() {
         assertNull(ConversationReplyParser.parseRecap("no json here"))
     }
+
+    @Test
+    fun `broken json still yields only the spoken reply`() {
+        // Seen in production: two alternatives joined with "or" made the JSON invalid.
+        val raw = """{"reply": "Super, jeden Freitag ist gut!", "correction": """ +
+            """{"original": "jede Woche um Freitag", "corrected": "jeden Freitag" or "am Freitag"}}"""
+
+        assertEquals("Super, jeden Freitag ist gut!", ConversationReplyParser.parseReply(raw)?.reply)
+    }
+
+    @Test
+    fun `json without a readable reply is never spoken`() {
+        assertNull(ConversationReplyParser.parseReply("""{"correction": {"original": "a" or "b"}}"""))
+    }
 }

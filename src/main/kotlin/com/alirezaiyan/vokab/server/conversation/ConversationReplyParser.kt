@@ -34,6 +34,8 @@ private val BOLD = Regex("""\*\*([^*]+)\*\*""")
 private val STAGE_DIRECTIONS = Regex("""\([^)]*\)|\[[^]]*]|\*[^*]+\*""")
 private val MARKDOWN = Regex("""[*_#`~>|]""")
 private val WHITESPACE = Regex("""\s+""")
+private val REPLY_FIELD = Regex(""""reply"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+private val LOOKS_LIKE_JSON = Regex("""[{}]|"\w+"\s*:""")
 
 /**
  * Reads the model's answers leniently: JSON possibly wrapped in prose or a code fence, or plain text.
@@ -44,7 +46,10 @@ internal object ConversationReplyParser {
     /** The partner's reply; null when nothing speakable is left. */
     fun parseReply(raw: String): PartnerReplyDto? {
         val parsed = readJson(raw, RawReply::class.java)
-        val text = speakable(parsed?.reply ?: if (parsed == null) raw else "")
+        // Broken JSON (e.g. `"corrected": "a" or "b"`): salvage the reply, never speak the JSON itself.
+        val reply = parsed?.reply ?: REPLY_FIELD.find(raw)?.groupValues?.get(1)?.replace("\\\"", "\"")
+            ?: raw.takeUnless { LOOKS_LIKE_JSON.containsMatchIn(it) }.orEmpty()
+        val text = speakable(reply)
         if (text.isEmpty()) return null
         return PartnerReplyDto(reply = text, correction = parsed?.correction?.clean())
     }

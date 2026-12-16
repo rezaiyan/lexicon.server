@@ -79,19 +79,32 @@ class OpenRouterClient(
     private data class ErrorDetail(val message: String)
 
     override fun complete(prompt: String, operation: AiOperation): String? =
-        chat(listOf(Content(type = "text", text = prompt)), operation)
+        send(listOf(userMessage(listOf(Content(type = "text", text = prompt)))), operation)
 
     override fun completeWithImage(jpegBase64: String, prompt: String, operation: AiOperation): String? =
-        chat(
+        send(
             listOf(
-                Content(type = "image_url", image_url = ImageUrl(url = "data:image/jpeg;base64,$jpegBase64")),
-                Content(type = "text", text = prompt),
+                userMessage(
+                    listOf(
+                        Content(type = "image_url", image_url = ImageUrl(url = "data:image/jpeg;base64,$jpegBase64")),
+                        Content(type = "text", text = prompt),
+                    ),
+                ),
             ),
             operation,
         )
 
-    private fun chat(content: List<Content>, operation: AiOperation): String? {
-        val result = runCatching { requestChat(content, operation) }
+    override fun chat(system: String, messages: List<ChatMessage>, operation: AiOperation): String? =
+        send(
+            listOf(Message(role = "system", content = listOf(Content(type = "text", text = system)))) +
+                messages.map { Message(role = it.role.wire, content = listOf(Content(type = "text", text = it.text))) },
+            operation,
+        )
+
+    private fun userMessage(content: List<Content>) = Message(role = "user", content = content)
+
+    private fun send(messages: List<Message>, operation: AiOperation): String? {
+        val result = runCatching { requestChat(messages, operation) }
         val outcome = when {
             result.isFailure -> "error"
             result.getOrNull() == null -> "empty"
@@ -110,11 +123,11 @@ class OpenRouterClient(
     }
 
     /** Response bodies are logged, never put into exception messages. */
-    private fun requestChat(content: List<Content>, operation: AiOperation): String? {
+    private fun requestChat(messages: List<Message>, operation: AiOperation): String? {
         val model = modelFor(operation)
         val request = ChatRequest(
             model = model,
-            messages = listOf(Message(role = "user", content = content)),
+            messages = messages,
             max_tokens = operation.maxTokens ?: appProperties.openrouter.maxTokens,
         )
         val response = post(request, operation.tag)

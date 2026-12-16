@@ -1,0 +1,70 @@
+package com.alirezaiyan.vokab.server.conversation
+
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Size
+
+private const val MAX_CLIENT_ID = 64
+private const val MAX_LANGUAGE = 16
+private const val MAX_LEVEL = 8
+
+/** Longest learner utterance accepted, in characters (a long spoken sentence or two). */
+const val MAX_UTTERANCE_LENGTH = 500
+
+/** A scene for the conversation; [prompt] describes it to the model. Names are part of the API. */
+enum class Scenario(val prompt: String) {
+    FREE_TALK("A relaxed chat about everyday life, the learner's day, hobbies and plans."),
+    CAFE("You are a waiter or waitress in a café; the learner is a customer ordering food and drinks."),
+    TRAVEL("You work at a train station information desk; the learner is a traveller asking for help."),
+    SHOPPING("You are a shop assistant in a clothes shop; the learner is a customer."),
+    DOCTOR("You are a friendly doctor; the learner is a patient describing a mild illness."),
+    JOB_INTERVIEW("You are interviewing the learner for a job they want; keep it encouraging."),
+    SMALL_TALK("You just met the learner at a party; make small talk and get to know each other."),
+}
+
+data class ConversationOptionsDto(
+    val corrections: Boolean = true,
+    val dueWords: Boolean = true,
+    val recap: Boolean = true,
+)
+
+data class StartConversationRequest(
+    @field:NotBlank @field:Size(max = MAX_CLIENT_ID)
+    val clientSessionId: String,
+    @field:NotBlank @field:Size(max = MAX_LANGUAGE)
+    val language: String,
+    @field:NotBlank @field:Size(max = MAX_LANGUAGE)
+    val nativeLanguage: String,
+    @field:Size(max = MAX_LEVEL)
+    val level: String? = null,
+    val scenario: Scenario = Scenario.FREE_TALK,
+    @field:Valid
+    val options: ConversationOptionsDto = ConversationOptionsDto(),
+)
+
+data class ConversationTurnRequest(
+    @field:NotBlank @field:Size(max = MAX_CLIENT_ID)
+    val clientTurnId: String,
+    @field:NotBlank @field:Size(max = MAX_UTTERANCE_LENGTH)
+    val text: String,
+)
+
+data class CorrectionDto(val original: String, val corrected: String, val note: String)
+
+data class PartnerReplyDto(val reply: String, val correction: CorrectionDto? = null)
+
+data class StartConversationResponse(
+    val sessionId: Long,
+    val opening: PartnerReplyDto,
+    val focusWords: List<String>,
+)
+
+data class RecapWordDto(val term: String, val translation: String)
+
+data class RecapDto(
+    val summary: String,
+    val mistakes: List<CorrectionDto>,
+    val newWords: List<RecapWordDto>,
+)
+
+data class EndConversationResponse(val recap: RecapDto?)

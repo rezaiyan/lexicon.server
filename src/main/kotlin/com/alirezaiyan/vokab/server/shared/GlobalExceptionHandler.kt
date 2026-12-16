@@ -59,6 +59,12 @@ class GlobalExceptionHandler {
             .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.INSUFFICIENT_CREDITS))
     }
 
+    @ExceptionHandler(ConversationExpiredException::class)
+    fun handleConversationExpiredException(ex: ConversationExpiredException): ResponseEntity<ApiResponse<Unit>> =
+        ResponseEntity
+            .status(HttpStatus.GONE)
+            .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.CONVERSATION_EXPIRED))
+
     @ExceptionHandler(RateLimitExceededException::class)
     fun handleRateLimitExceededException(ex: RateLimitExceededException): ResponseEntity<ApiResponse<Unit>> {
         logger.warn { "RateLimitExceededException: ${ex.message}" }

@@ -1,0 +1,238 @@
+package com.alirezaiyan.vokab.server.conversation
+
+import com.alirezaiyan.vokab.server.TestUserHelper
+import com.alirezaiyan.vokab.server.ai.AiClient
+import com.alirezaiyan.vokab.server.ai.AiOperation
+import com.alirezaiyan.vokab.server.ai.ChatMessage
+import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
+import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
+import com.alirezaiyan.vokab.server.user.User
+import com.alirezaiyan.vokab.server.user.requireId
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.assertThrows
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.ActiveProfiles
+import java.time.Clock
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Answers from a queue and records every chat call; unused one-shot methods fail loudly. */
+class FakeConversationAi : AiClient {
+    val calls = mutableListOf<Triple<String, List<ChatMessage>, AiOperation>>()
+    val answers = ArrayDeque<String?>()
+
+    override fun chat(system: String, messages: List<ChatMessage>, operation: AiOperation): String? {
+        calls += Triple(system, messages, operation)
+        return answers.removeFirstOrNull()
+    }
+
+    override fun complete(prompt: String, operation: AiOperation): String? = error("not used")
+
+    override fun completeWithImage(jpegBase64: String, prompt: String, operation: AiOperation): String? =
+        error("not used")
+
+    fun reset() {
+        calls.clear()
+        answers.clear()
+    }
+}
+
+@SpringBootTest
+@ActiveProfiles("test")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Import(ConversationServiceIntegrationTest.AiConfig::class)
+class ConversationServiceIntegrationTest {
+
+    @TestConfiguration
+    class AiConfig {
+        @Bean
+        @Primary
+        fun fakeConversationAi() = FakeConversationAi()
+    }
+
+    @Autowired lateinit var service: ConversationService
+    @Autowired lateinit var ai: FakeConversationAi
+    @Autowired lateinit var testUserHelper: TestUserHelper
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var sessions: ConversationSessionRepository
+    @Autowired lateinit var clock: Clock
+
+    private lateinit var user: User
+    private lateinit var other: User
+
+    @BeforeAll
+    fun setupUsers() {
+        user = testUserHelper.saveAndCommit(User(email = "talker@gmail.com", name = "Tara Talker"))
+        other = testUserHelper.saveAndCommit(User(email = "other-talker@gmail.com", name = "Otto Other"))
+    }
+
+    @AfterAll
+    fun teardownUsers() {
+        clear()
+        testUserHelper.deleteByEmail("talker@gmail.com")
+        testUserHelper.deleteByEmail("other-talker@gmail.com")
+    }
+
+    @BeforeEach
+    fun setup() {
+        clear()
+        ai.reset()
+    }
+
+    private fun clear() {
+        jdbc.update("DELETE FROM conversation_sessions")
+    }
+
+    private fun start(clientId: String = "s-1", corrections: Boolean = true): StartConversationResponse {
+        ai.answers += """{"reply": "Hallo! Was darf es sein?", "correction": null}"""
+        return service.start(
+            user.requireId(),
+            StartConversationRequest(
+                clientSessionId = clientId,
+                language = "de",
+                nativeLanguage = "en",
+                level = "a2",
+                scenario = Scenario.CAFE,
+                options = ConversationOptionsDto(corrections = corrections, dueWords = false, recap = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `start stores the opening and a retry returns the same session without a model call`() {
+        val first = start()
+        val retry = service.start(
+            user.requireId(),
+            StartConversationRequest(clientSessionId = "s-1", language = "de", nativeLanguage = "en"),
+        )
+
+        assertEquals("Hallo! Was darf es sein?", first.opening.reply)
+        assertEquals(first.sessionId, retry.sessionId)
+        assertEquals(1, ai.calls.size)
+        val (system, messages, operation) = ai.calls.single()
+        assertEquals(AiOperation.CONVERSATION_TURN, operation)
+        assertTrue("German" in system && "A2" in system && "café" in system, system)
+        assertEquals(ConversationPrompts.OPENING_CUE, messages.single().text)
+    }
+
+    @Test
+    fun `turn sends the history and returns the reply with its correction`() {
+        val session = start()
+        ai.answers += """```json
+            {"reply": "Gern! Mit Milch?", "correction": {"original": "Ich möchten", "corrected": "Ich möchte", "note": "möchte with ich"}}
+            ```"""
+
+        val reply = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", " Ich möchten Kaffee "))
+
+        assertEquals("Gern! Mit Milch?", reply.reply)
+        assertEquals("Ich möchte", reply.correction?.corrected)
+        val messages = ai.calls.last().second.map { it.role to it.text }
+        assertEquals(
+            listOf(
+                ChatMessage.Role.USER to ConversationPrompts.OPENING_CUE,
+                ChatMessage.Role.ASSISTANT to "Hallo! Was darf es sein?",
+                ChatMessage.Role.USER to "Ich möchten Kaffee",
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `retried turn returns the stored reply without calling the model again`() {
+        val session = start()
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
+
+        val retry = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
+
+        assertEquals("Gern!", retry.reply)
+        assertEquals(2, ai.calls.size)
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM conversation_turns", Int::class.java))
+    }
+
+    @Test
+    fun `unspeakable model output fails the turn and stores nothing`() {
+        val session = start()
+        ai.answers += """{"reply": "(smiles)", "correction": null}"""
+
+        assertThrows<UpstreamServiceException> {
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Hallo"))
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM conversation_turns", Int::class.java))
+    }
+
+    @Test
+    fun `another user's session is not found`() {
+        val session = start()
+
+        assertThrows<NoSuchElementException> {
+            service.turn(other.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Hallo"))
+        }
+    }
+
+    @Test
+    fun `idle session expires`() {
+        val session = start()
+        val stored = sessions.findById(session.sessionId).orElseThrow()
+        stored.lastTurnAt = Instant.now(clock).minus(ConversationService.IDLE_TIMEOUT).minusSeconds(60)
+        sessions.save(stored)
+
+        assertThrows<ConversationExpiredException> {
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Hallo"))
+        }
+    }
+
+    @Test
+    fun `end writes the recap once and closes the session`() {
+        val session = start()
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee bitte"))
+        ai.answers += """{"summary": "You ordered coffee.", "mistakes": [],
+            "newWords": [{"term": "die Rechnung", "translation": "the bill"}, {"term": "Die Rechnung", "translation": "bill"}]}"""
+
+        val ended = service.end(user.requireId(), session.sessionId)
+        val again = service.end(user.requireId(), session.sessionId)
+
+        val recap = assertNotNull(ended.recap)
+        assertEquals("You ordered coffee.", recap.summary)
+        assertEquals(listOf(RecapWordDto("die Rechnung", "the bill")), recap.newWords)
+        assertEquals(recap, again.recap)
+        assertEquals(AiOperation.CONVERSATION_RECAP, ai.calls.last().third)
+        assertEquals(3, ai.calls.size)
+        assertThrows<ConversationExpiredException> {
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Noch etwas"))
+        }
+    }
+
+    @Test
+    fun `end without any learner turn skips the recap`() {
+        val session = start()
+
+        assertNull(service.end(user.requireId(), session.sessionId).recap)
+        assertEquals(1, ai.calls.size)
+    }
+
+    @Test
+    fun `unknown language is rejected before any model call`() {
+        assertThrows<IllegalArgumentException> {
+            service.start(
+                user.requireId(),
+                StartConversationRequest(clientSessionId = "s-x", language = "zz", nativeLanguage = "en"),
+            )
+        }
+        assertTrue(ai.calls.isEmpty())
+    }
+}

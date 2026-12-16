@@ -19,7 +19,13 @@ object ApiErrorCode {
 
     /** Instructions could not be screened right now (503); the request works without them. */
     const val INSTRUCTIONS_UNAVAILABLE = "INSTRUCTIONS_UNAVAILABLE"
+
+    /** The voice conversation ended or sat idle too long (410); start a new one. */
+    const val CONVERSATION_EXPIRED = "CONVERSATION_EXPIRED"
 }
+
+/** A voice conversation that ended or idled out. Mapped to 410 with [ApiErrorCode.CONVERSATION_EXPIRED]. */
+class ConversationExpiredException : RuntimeException("This conversation has ended")
 
 /**
  * A third-party service we depend on (Apple, OpenRouter, ...) failed or answered unusably.

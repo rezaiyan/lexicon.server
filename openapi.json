@@ -210,6 +210,28 @@
         "required" : [ "success" ],
         "type" : "object"
       },
+      "ApiResponseEndConversationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/EndConversationResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
       "ApiResponseExtractWordsResponse" : {
         "properties" : {
           "code" : {
@@ -1081,6 +1103,28 @@
         "required" : [ "success" ],
         "type" : "object"
       },
+      "ApiResponsePartnerReplyDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/PartnerReplyDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
       "ApiResponsePasskeyCreationOptions" : {
         "properties" : {
           "code" : {
@@ -1243,6 +1287,28 @@
           "data" : {
             "oneOf" : [ {
               "$ref" : "#/components/schemas/SettingsDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
+      "ApiResponseStartConversationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/StartConversationResponse"
             }, {
               "type" : "null"
             } ]
@@ -1986,6 +2052,52 @@
         "required" : [ "wordId", "wordText", "wordTranslation" ],
         "type" : "object"
       },
+      "ConversationOptionsDto" : {
+        "properties" : {
+          "corrections" : {
+            "type" : "boolean"
+          },
+          "dueWords" : {
+            "type" : "boolean"
+          },
+          "recap" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "corrections", "dueWords", "recap" ],
+        "type" : "object"
+      },
+      "ConversationTurnRequest" : {
+        "properties" : {
+          "clientTurnId" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "text" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "clientTurnId", "text" ],
+        "type" : "object"
+      },
+      "CorrectionDto" : {
+        "properties" : {
+          "corrected" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "original" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "corrected", "note", "original" ],
+        "type" : "object"
+      },
       "CreateTagRequest" : {
         "properties" : {
           "name" : {
@@ -2212,6 +2324,18 @@
           }
         },
         "required" : [ "category", "subscribed" ],
+        "type" : "object"
+      },
+      "EndConversationResponse" : {
+        "properties" : {
+          "recap" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/RecapDto"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
         "type" : "object"
       },
       "EngagementStatsDto" : {
@@ -3164,6 +3288,22 @@
         "required" : [ "currentLevel", "interests", "nativeLanguage", "targetLanguage" ],
         "type" : "object"
       },
+      "PartnerReplyDto" : {
+        "properties" : {
+          "correction" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/CorrectionDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "reply" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "reply" ],
+        "type" : "object"
+      },
       "PasskeyCreationOptions" : {
         "properties" : {
           "attestation" : {
@@ -3358,6 +3498,39 @@
           }
         },
         "required" : [ "active", "createdAt", "id", "platform", "tokenPreview", "updatedAt" ],
+        "type" : "object"
+      },
+      "RecapDto" : {
+        "properties" : {
+          "mistakes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CorrectionDto"
+            },
+            "type" : "array"
+          },
+          "newWords" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecapWordDto"
+            },
+            "type" : "array"
+          },
+          "summary" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "mistakes", "newWords", "summary" ],
+        "type" : "object"
+      },
+      "RecapWordDto" : {
+        "properties" : {
+          "term" : {
+            "type" : "string"
+          },
+          "translation" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "term", "translation" ],
         "type" : "object"
       },
       "ReconcileReport" : {
@@ -3815,6 +3988,58 @@
           }
         },
         "required" : [ "dailyReminderTime", "languageCode", "notificationFrequency", "notificationsEnabled", "reviewRemindersEnabled", "themeMode" ],
+        "type" : "object"
+      },
+      "StartConversationRequest" : {
+        "properties" : {
+          "clientSessionId" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "language" : {
+            "maxLength" : 16,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "level" : {
+            "maxLength" : 8,
+            "minLength" : 0,
+            "type" : [ "string", "null" ]
+          },
+          "nativeLanguage" : {
+            "maxLength" : 16,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "options" : {
+            "$ref" : "#/components/schemas/ConversationOptionsDto"
+          },
+          "scenario" : {
+            "enum" : [ "FREE_TALK", "CAFE", "TRAVEL", "SHOPPING", "DOCTOR", "JOB_INTERVIEW", "SMALL_TALK" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "clientSessionId", "language", "nativeLanguage", "options", "scenario" ],
+        "type" : "object"
+      },
+      "StartConversationResponse" : {
+        "properties" : {
+          "focusWords" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "opening" : {
+            "$ref" : "#/components/schemas/PartnerReplyDto"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "focusWords", "opening", "sessionId" ],
         "type" : "object"
       },
       "StreakResponse" : {
@@ -7099,6 +7324,98 @@
           }
         },
         "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/conversations" : {
+      "post" : {
+        "operationId" : "start",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StartConversationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseStartConversationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
+      }
+    },
+    "/api/v1/conversations/{id}/end" : {
+      "post" : {
+        "operationId" : "end",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseEndConversationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
+      }
+    },
+    "/api/v1/conversations/{id}/turns" : {
+      "post" : {
+        "operationId" : "turn",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConversationTurnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePartnerReplyDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "conversation-controller" ]
       }
     },
     "/api/v1/credits" : {

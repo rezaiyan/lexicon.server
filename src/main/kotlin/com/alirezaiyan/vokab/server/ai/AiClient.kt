@@ -29,6 +29,17 @@ enum class AiOperation(val tag: String, val judge: Boolean = false, val maxToken
     COMEBACK_RESCUE("comeback rescue", maxTokens = RESCUE_MAX_TOKENS),
     COMEBACK_RESCUE_JUDGE("comeback rescue judge", judge = true),
     INSTRUCTION_GUARD("instruction guard", judge = true),
+
+    /** One spoken reply of the voice partner (1–3 sentences plus an optional correction, as JSON). */
+    CONVERSATION_TURN("conversation turn", maxTokens = 400),
+
+    /** End-of-session summary, mistakes and new words, as JSON. */
+    CONVERSATION_RECAP("conversation recap", maxTokens = 1500),
+}
+
+/** One message of a multi-turn [AiClient.chat]: the learner ([USER]) or the model ([ASSISTANT]). */
+data class ChatMessage(val role: Role, val text: String) {
+    enum class Role(val wire: String) { USER("user"), ASSISTANT("assistant") }
 }
 
 /** One-shot chat completion with the configured model. */
@@ -44,4 +55,12 @@ interface AiClient {
 
     /** As [complete], with a JPEG image (base64) placed before the prompt. */
     fun completeWithImage(jpegBase64: String, prompt: String, operation: AiOperation): String?
+
+    /**
+     * A conversation: [system] instructions, then [messages] in order (the last one is usually the
+     * user's). The trimmed answer, or `null` when the model returned no text.
+     *
+     * @throws UpstreamServiceException on HTTP, transport or API errors
+     */
+    fun chat(system: String, messages: List<ChatMessage>, operation: AiOperation): String?
 }

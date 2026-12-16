@@ -1,0 +1,248 @@
+package com.alirezaiyan.vokab.server.conversation
+
+import com.alirezaiyan.vokab.server.ai.AiClient
+import com.alirezaiyan.vokab.server.ai.AiOperation
+import com.alirezaiyan.vokab.server.ai.ChatMessage
+import com.alirezaiyan.vokab.server.ai.asPromptLabel
+import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
+import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
+import com.alirezaiyan.vokab.server.words.WordQueryService
+import io.github.oshai.kotlinlogging.KotlinLogging
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import tools.jackson.module.kotlin.readValue
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.Locale
+
+private val logger = KotlinLogging.logger {}
+
+/**
+ * The voice partner. The app transcribes speech on the device and sends text; this keeps the
+ * transcript, asks the model for each reply and writes the recap. Model calls run outside any
+ * transaction (they take seconds); only the short writes around them are transactional.
+ *
+ * No credit, plan or rate checks yet: they come in the last phase of the rollout (see the plan).
+ */
+@Service
+class ConversationService(
+    private val sessionRepository: ConversationSessionRepository,
+    private val turnRepository: ConversationTurnRepository,
+    private val aiClient: AiClient,
+    private val wordQueryService: WordQueryService,
+    private val clock: Clock,
+    transactionManager: PlatformTransactionManager,
+) {
+    private val writeTx = TransactionTemplate(transactionManager)
+
+    fun start(userId: Long, request: StartConversationRequest): StartConversationResponse {
+        sessionRepository.findByUserIdAndClientSessionId(userId, request.clientSessionId)
+            ?.let { return it.toStartResponse() }
+
+        val language = ConversationInput.languageCode(request.language)
+        val nativeLanguage = ConversationInput.languageCode(request.nativeLanguage)
+        val level = ConversationInput.level(request.level)
+        val focusWords = if (request.options.dueWords) focusWords(userId, language) else emptyList()
+        val system = systemPrompt(
+            language, nativeLanguage, level, request.scenario, request.options.corrections, focusWords,
+        )
+        val opening = reply(system, listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)))
+
+        val now = Instant.now(clock)
+        val session = write {
+            sessionRepository.save(
+                ConversationSession(
+                    userId = userId,
+                    clientSessionId = request.clientSessionId,
+                    language = language,
+                    nativeLanguage = nativeLanguage,
+                    level = level,
+                    scenario = request.scenario,
+                    optCorrections = request.options.corrections,
+                    optDueWords = request.options.dueWords,
+                    optRecap = request.options.recap,
+                    focusWords = conversationMapper.writeValueAsString(focusWords),
+                    opening = opening.reply,
+                    startedAt = now,
+                    lastTurnAt = now,
+                ),
+            )
+        }
+        logger.info {
+            "Conversation ${session.id} started: userId=$userId, language=$language, scenario=${request.scenario}"
+        }
+        return session.toStartResponse()
+    }
+
+    fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
+        val session = owned(userId, sessionId)
+        turnRepository.findBySessionIdAndClientTurnId(sessionId, request.clientTurnId)?.let { return it.toReply() }
+        requireActive(session)
+
+        val text = request.text.trim()
+        val history = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
+        val messages = historyMessages(session, history) + ChatMessage(ChatMessage.Role.USER, text)
+        val reply = reply(session.systemPrompt(), messages)
+
+        return write {
+            val fresh = sessionRepository.findById(sessionId).orElseThrow()
+            fresh.turnsUsed += 1
+            fresh.lastTurnAt = Instant.now(clock)
+            turnRepository.save(
+                ConversationTurn(
+                    sessionId = sessionId,
+                    seq = fresh.turnsUsed,
+                    clientTurnId = request.clientTurnId,
+                    userText = text,
+                    reply = reply.reply,
+                    correction = reply.correction?.let(conversationMapper::writeValueAsString),
+                    createdAt = fresh.lastTurnAt,
+                ),
+            )
+            reply
+        }
+    }
+
+    /** Ends the session; idempotent. The recap is best effort: a failed one leaves it null. */
+    fun end(userId: Long, sessionId: Long): EndConversationResponse {
+        val session = owned(userId, sessionId)
+        if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
+
+        val turns = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
+        val recap = if (session.optRecap && turns.isNotEmpty()) recapFor(session, turns) else null
+        write {
+            val fresh = sessionRepository.findById(sessionId).orElseThrow()
+            fresh.status = ConversationStatus.ENDED
+            fresh.endedAt = Instant.now(clock)
+            fresh.recap = recap?.let(conversationMapper::writeValueAsString)
+        }
+        logger.info { "Conversation $sessionId ended after ${turns.size} turns" }
+        return EndConversationResponse(recap)
+    }
+
+    // ── Model calls ──────────────────────────────────────────────────────────────────────────
+
+    private fun reply(system: String, messages: List<ChatMessage>): PartnerReplyDto {
+        val raw = aiClient.chat(system, messages, AiOperation.CONVERSATION_TURN)
+            ?: throw UpstreamServiceException("Conversation model returned no text")
+        return ConversationReplyParser.parseReply(raw)
+            ?: throw UpstreamServiceException("Conversation model returned nothing speakable")
+    }
+
+    private fun recapFor(session: ConversationSession, turns: List<ConversationTurn>): RecapDto? = runCatching {
+        val system = ConversationPrompts.recapSystem(
+            ConversationInput.displayName(session.language),
+            ConversationInput.displayName(session.nativeLanguage),
+            session.level,
+        )
+        val transcript = ConversationPrompts.transcript(session.opening, turns)
+        aiClient.chat(system, listOf(ChatMessage(ChatMessage.Role.USER, transcript)), AiOperation.CONVERSATION_RECAP)
+            ?.let(ConversationReplyParser::parseRecap)
+    }.onFailure { logger.warn(it) { "Recap for conversation ${session.id} failed" } }.getOrNull()
+
+    /** Opening cue and reply, then the latest exchanges; always starts with a user message. */
+    private fun historyMessages(session: ConversationSession, turns: List<ConversationTurn>): List<ChatMessage> {
+        val opening = listOf(
+            ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE),
+            ChatMessage(ChatMessage.Role.ASSISTANT, session.opening),
+        )
+        val recent = turns.takeLast(HISTORY_EXCHANGES).flatMap {
+            listOf(ChatMessage(ChatMessage.Role.USER, it.userText), ChatMessage(ChatMessage.Role.ASSISTANT, it.reply))
+        }
+        return if (turns.size <= HISTORY_EXCHANGES) opening + recent else recent
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────────────────────
+
+    private fun owned(userId: Long, sessionId: Long): ConversationSession =
+        sessionRepository.findByIdAndUserId(sessionId, userId) ?: throw NoSuchElementException("Conversation not found")
+
+    private fun requireActive(session: ConversationSession) {
+        val idleSince = Instant.now(clock).minus(IDLE_TIMEOUT)
+        if (session.status != ConversationStatus.ACTIVE || session.lastTurnAt.isBefore(idleSince)) {
+            throw ConversationExpiredException()
+        }
+    }
+
+    /** The learner's due words in [language], cleaned for the prompt. */
+    private fun focusWords(userId: Long, language: String): List<String> =
+        // shortcut: filters a page of due words in memory; add a language filter to the query if lists get long
+        wordQueryService.listDue(userId, DUE_WORDS_SCANNED)
+            .filter { it.targetLanguage.substringBefore('-').equals(language, ignoreCase = true) }
+            .map { it.originalWord.asPromptLabel() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_FOCUS_WORDS)
+
+    private fun ConversationSession.systemPrompt(): String = systemPrompt(
+        language, nativeLanguage, level, scenario, optCorrections, focusWordList(),
+    )
+
+    @Suppress("LongParameterList") // one parameter per prompt variable
+    private fun systemPrompt(
+        language: String,
+        nativeLanguage: String,
+        level: String,
+        scenario: Scenario,
+        corrections: Boolean,
+        focusWords: List<String>,
+    ) = ConversationPrompts.system(
+        ConversationInput.displayName(language),
+        ConversationInput.displayName(nativeLanguage),
+        level,
+        scenario,
+        corrections,
+        focusWords,
+    )
+
+    @Suppress("UNCHECKED_CAST") // execute() is typed T? only because the callback may return null
+    private fun <T> write(block: () -> T): T = writeTx.execute { block() } as T
+
+    companion object {
+        val IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
+        const val HISTORY_EXCHANGES = 12
+        private const val DUE_WORDS_SCANNED = 60
+        private const val MAX_FOCUS_WORDS = 8
+    }
+}
+
+private fun ConversationSession.focusWordList(): List<String> = conversationMapper.readValue(focusWords)
+
+private fun ConversationSession.toStartResponse() = StartConversationResponse(
+    sessionId = requireNotNull(id),
+    opening = PartnerReplyDto(reply = opening),
+    focusWords = focusWordList(),
+)
+
+private fun ConversationTurn.toReply() = PartnerReplyDto(
+    reply = reply,
+    correction = correction?.let { conversationMapper.readValue<CorrectionDto>(it) },
+)
+
+private fun ConversationSession.storedRecap(): RecapDto? = recap?.let { conversationMapper.readValue<RecapDto>(it) }
+
+/** Validates the client's language and level labels before they reach a prompt. */
+internal object ConversationInput {
+    private val LEVELS = setOf("A1", "A2", "B1", "B2", "C1", "C2")
+    private const val DEFAULT_LEVEL = "B1"
+    private const val MAX_ECHO = 16
+
+    /** A language code the JDK knows (`de`, `pt-BR`), lowercased base; throws for anything else. */
+    fun languageCode(raw: String): String {
+        val code = raw.trim().substringBefore('-').substringBefore('_').lowercase()
+        require(code.length in 2..3 && code.all { it in 'a'..'z' } && displayName(code) != code) {
+            "Unsupported language: ${raw.take(MAX_ECHO)}"
+        }
+        return code
+    }
+
+    fun level(raw: String?): String {
+        val value = raw?.trim()?.uppercase()?.ifEmpty { null } ?: return DEFAULT_LEVEL
+        require(value in LEVELS) { "Level must be one of $LEVELS" }
+        return value
+    }
+
+    fun displayName(code: String): String = Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+}

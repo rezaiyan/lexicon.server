@@ -1,0 +1,70 @@
+package com.alirezaiyan.vokab.server.conversation
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class ConversationReplyParserTest {
+
+    @Test
+    fun `json reply with correction is read`() {
+        val reply = ConversationReplyParser.parseReply(
+            """{"reply": "Gern!", "correction": {"original": "ich gehen", "corrected": "ich gehe", "note": "verb form"}}""",
+        )
+
+        assertEquals("Gern!", reply?.reply)
+        assertEquals(CorrectionDto("ich gehen", "ich gehe", "verb form"), reply?.correction)
+    }
+
+    @Test
+    fun `json inside prose and a code fence is read`() {
+        val reply = ConversationReplyParser.parseReply("Sure:\n```json\n{\"reply\": \"Hola\", \"correction\": null}\n```")
+
+        assertEquals("Hola", reply?.reply)
+        assertNull(reply?.correction)
+    }
+
+    @Test
+    fun `plain text falls back to the whole answer`() {
+        assertEquals("Bonjour ! Ça va ?", ConversationReplyParser.parseReply("Bonjour ! Ça va ?")?.reply)
+    }
+
+    @Test
+    fun `stage directions markdown and emoji are removed for speech`() {
+        val reply = ConversationReplyParser.parseReply("""{"reply": "*smiles* **Hallo** (laughs) 😀 wie geht's?"}""")
+
+        assertEquals("Hallo wie geht's?", reply?.reply)
+    }
+
+    @Test
+    fun `nothing speakable gives null`() {
+        assertNull(ConversationReplyParser.parseReply("""{"reply": "(nods)"}"""))
+    }
+
+    @Test
+    fun `correction identical to the original is dropped`() {
+        val reply = ConversationReplyParser.parseReply(
+            """{"reply": "Ok", "correction": {"original": "Danke", "corrected": "danke", "note": ""}}""",
+        )
+
+        assertNull(reply?.correction)
+    }
+
+    @Test
+    fun `recap drops incomplete and duplicate words`() {
+        val recap = ConversationReplyParser.parseRecap(
+            """{"summary": "Good chat.", "mistakes": [{"original": "a", "corrected": "b", "note": "n"}],
+               "newWords": [{"term": "die Rechnung", "translation": "the bill"}, {"term": "", "translation": "x"},
+                            {"term": "Die Rechnung", "translation": "bill"}]}""",
+        )
+
+        assertEquals("Good chat.", recap?.summary)
+        assertEquals(1, recap?.mistakes?.size)
+        assertEquals(listOf(RecapWordDto("die Rechnung", "the bill")), recap?.newWords)
+    }
+
+    @Test
+    fun `unreadable recap gives null`() {
+        assertNull(ConversationReplyParser.parseRecap("no json here"))
+    }
+}

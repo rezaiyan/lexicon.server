@@ -1,0 +1,97 @@
+package com.alirezaiyan.vokab.server.conversation
+
+import io.github.oshai.kotlinlogging.KotlinLogging
+import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+
+private val logger = KotlinLogging.logger {}
+
+internal val conversationMapper = jacksonMapperBuilder()
+    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    .build()
+
+private const val MAX_FIELD = 400
+private const val MAX_MISTAKES = 5
+private const val MAX_NEW_WORDS = 8
+
+private data class RawCorrection(val original: String? = null, val corrected: String? = null, val note: String? = null)
+
+private data class RawReply(val reply: String? = null, val correction: RawCorrection? = null)
+
+private data class RawWord(val term: String? = null, val translation: String? = null)
+
+private data class RawRecap(
+    val summary: String? = null,
+    val mistakes: List<RawCorrection>? = null,
+    val newWords: List<RawWord>? = null,
+)
+
+/** Markdown bold keeps its words; it must be unwrapped before `*action*` stage directions are removed. */
+private val BOLD = Regex("""\*\*([^*]+)\*\*""")
+
+/** Brackets, asterisk actions and markdown the TTS voice would otherwise read out loud. */
+private val STAGE_DIRECTIONS = Regex("""\([^)]*\)|\[[^]]*]|\*[^*]+\*""")
+private val MARKDOWN = Regex("""[*_#`~>|]""")
+private val WHITESPACE = Regex("""\s+""")
+
+/**
+ * Reads the model's answers leniently: JSON possibly wrapped in prose or a code fence, or plain text.
+ * Everything returned is cleaned for speech and bounded in length.
+ */
+internal object ConversationReplyParser {
+
+    /** The partner's reply; null when nothing speakable is left. */
+    fun parseReply(raw: String): PartnerReplyDto? {
+        val parsed = readJson(raw, RawReply::class.java)
+        val text = speakable(parsed?.reply ?: if (parsed == null) raw else "")
+        if (text.isEmpty()) return null
+        return PartnerReplyDto(reply = text, correction = parsed?.correction?.clean())
+    }
+
+    fun parseRecap(raw: String): RecapDto? {
+        val parsed = readJson(raw, RawRecap::class.java) ?: return null
+        val summary = parsed.summary.orEmpty().trim().take(MAX_FIELD * 2)
+        val mistakes = parsed.mistakes.orEmpty().mapNotNull { it.clean() }.take(MAX_MISTAKES)
+        val seen = mutableSetOf<String>()
+        val words = parsed.newWords.orEmpty()
+            .mapNotNull { w ->
+                val term = w.term.orEmpty().trim().take(MAX_FIELD)
+                val translation = w.translation.orEmpty().trim().take(MAX_FIELD)
+                if (term.isEmpty() || translation.isEmpty()) null else RecapWordDto(term, translation)
+            }
+            .filter { seen.add(it.term.lowercase()) }
+            .take(MAX_NEW_WORDS)
+        if (summary.isEmpty() && mistakes.isEmpty() && words.isEmpty()) return null
+        return RecapDto(summary = summary, mistakes = mistakes, newWords = words)
+    }
+
+    /** Drops stage directions, markdown and emoji; collapses whitespace. */
+    fun speakable(text: String): String =
+        text.replace(BOLD, "$1")
+            .replace(STAGE_DIRECTIONS, " ")
+            .replace(MARKDOWN, "")
+            .filterNot { Character.getType(it) == Character.OTHER_SYMBOL.toInt() || it.isSurrogate() }
+            .replace(WHITESPACE, " ")
+            .trim()
+            .take(MAX_FIELD)
+
+    private fun RawCorrection.clean(): CorrectionDto? {
+        val o = original.orEmpty().trim().take(MAX_FIELD)
+        val c = corrected.orEmpty().trim().take(MAX_FIELD)
+        if (o.isEmpty() || c.isEmpty() || o.equals(c, ignoreCase = true)) return null
+        return CorrectionDto(original = o, corrected = c, note = note.orEmpty().trim().take(MAX_FIELD))
+    }
+
+    private fun <T> readJson(raw: String, type: Class<T>): T? {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return try {
+            conversationMapper.readValue(raw.substring(start, end + 1), type)
+        } catch (e: JacksonException) {
+            logger.warn { "[Conversation] Unparseable model JSON: ${e.originalMessage}" }
+            null
+        }
+    }
+}

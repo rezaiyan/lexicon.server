@@ -26,8 +26,8 @@ class ModularityTest {
         // and, for practice nudges, when Word Rush and Listening were last used (read-only queries)
         "analytics" to setOf("listening", "subscription", "user", "wordrush", "words"),
         "auth" to setOf("admin", "notification", "subscription", "user"),
-        // Voice partner: model calls go through ai; the learner's due words seed the conversation
-        "conversation" to setOf("ai", "words"),
+        // Voice partner: model calls go through ai and are paid in credits; due words seed the conversation
+        "conversation" to setOf("ai", "credits", "words"),
         // Reads the access level to size the monthly allowance
         "credits" to setOf("subscription"),
         "email" to setOf(),

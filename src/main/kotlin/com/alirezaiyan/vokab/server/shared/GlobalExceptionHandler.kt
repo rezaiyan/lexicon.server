@@ -65,6 +65,12 @@ class GlobalExceptionHandler {
             .status(HttpStatus.GONE)
             .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.CONVERSATION_EXPIRED))
 
+    @ExceptionHandler(ConversationBlockUsedUpException::class)
+    fun handleConversationBlockUsedUpException(ex: ConversationBlockUsedUpException): ResponseEntity<ApiResponse<Unit>> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.CONVERSATION_BLOCK_USED_UP))
+
     @ExceptionHandler(RateLimitExceededException::class)
     fun handleRateLimitExceededException(ex: RateLimitExceededException): ResponseEntity<ApiResponse<Unit>> {
         logger.warn { "RateLimitExceededException: ${ex.message}" }

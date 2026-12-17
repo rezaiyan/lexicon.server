@@ -4,7 +4,10 @@ import com.alirezaiyan.vokab.server.TestUserHelper
 import com.alirezaiyan.vokab.server.ai.AiClient
 import com.alirezaiyan.vokab.server.ai.AiOperation
 import com.alirezaiyan.vokab.server.ai.ChatMessage
+import com.alirezaiyan.vokab.server.credits.CreditService
+import com.alirezaiyan.vokab.server.shared.ConversationBlockUsedUpException
 import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
+import com.alirezaiyan.vokab.server.shared.InsufficientCreditsException
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.requireId
@@ -70,6 +73,7 @@ class ConversationServiceIntegrationTest {
     @Autowired lateinit var sessions: ConversationSessionRepository
     @Autowired lateinit var clock: Clock
     @Autowired lateinit var memoryService: LearnerMemoryService
+    @Autowired lateinit var credits: CreditService
 
     private lateinit var user: User
     private lateinit var other: User
@@ -96,6 +100,15 @@ class ConversationServiceIntegrationTest {
     private fun clear() {
         jdbc.update("DELETE FROM conversation_sessions")
         jdbc.update("DELETE FROM conversation_learner_memory")
+        // A fresh wallet (signup bonus + free allowance) for every test
+        jdbc.update("DELETE FROM credit_transactions WHERE user_id IN (?, ?)", user.requireId(), other.requireId())
+        jdbc.update("DELETE FROM credit_wallets WHERE user_id IN (?, ?)", user.requireId(), other.requireId())
+    }
+
+    private fun balance() = credits.balance(user.requireId()).balance
+
+    private fun useUpPaidTurns(sessionId: Long) {
+        jdbc.update("UPDATE conversation_sessions SET turns_paid = turns_used WHERE id = ?", sessionId)
     }
 
     private fun start(clientId: String = "s-1", corrections: Boolean = true): StartConversationResponse {
@@ -312,5 +325,87 @@ class ConversationServiceIntegrationTest {
             )
         }
         assertTrue(ai.calls.isEmpty())
+    }
+
+    @Test
+    fun `starting spends one block and the turns it buys`() {
+        val before = balance()
+
+        val session = start()
+
+        assertEquals(before - BLOCK_COST, balance())
+        assertEquals(ConversationService.TURNS_PER_BLOCK, session.turnsLeft)
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        val reply = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
+        assertEquals(ConversationService.TURNS_PER_BLOCK - 1, reply.turnsLeft)
+        assertEquals(before - BLOCK_COST, balance())
+    }
+
+    @Test
+    fun `a failed opening is refunded`() {
+        val before = balance()
+        ai.answers += null
+
+        assertThrows<UpstreamServiceException> {
+            service.start(user.requireId(), StartConversationRequest("s-fail", "de", "en"))
+        }
+
+        assertEquals(before, balance())
+    }
+
+    @Test
+    fun `a turn past the paid ones needs the learner's yes and then buys a block`() {
+        val session = start()
+        useUpPaidTurns(session.sessionId)
+        val before = balance()
+
+        assertThrows<ConversationBlockUsedUpException> {
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Noch einen"))
+        }
+        assertEquals(1, ai.calls.size)
+        assertEquals(before, balance())
+
+        ai.answers += """{"reply": "Klar!", "correction": null}"""
+        val reply = service.turn(
+            user.requireId(),
+            session.sessionId,
+            ConversationTurnRequest("t-1", "Noch einen", extendBlock = true),
+        )
+
+        assertEquals("Klar!", reply.reply)
+        assertEquals(ConversationService.TURNS_PER_BLOCK - 1, reply.turnsLeft)
+        assertEquals(before - BLOCK_COST, balance())
+    }
+
+    @Test
+    fun `a failed reply in a new block is refunded`() {
+        val session = start()
+        useUpPaidTurns(session.sessionId)
+        val before = balance()
+        ai.answers += null
+
+        assertThrows<UpstreamServiceException> {
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Hallo", extendBlock = true))
+        }
+
+        assertEquals(before, balance())
+    }
+
+    @Test
+    fun `without credits a conversation does not start`() {
+        balance() // creates the wallet
+        jdbc.update(
+            "UPDATE credit_wallets SET allowance_remaining = 0, bonus_balance = 0 WHERE user_id = ?",
+            user.requireId(),
+        )
+
+        assertThrows<InsufficientCreditsException> { start() }
+
+        assertTrue(ai.calls.isEmpty())
+        assertNull(sessions.findByUserIdAndClientSessionId(user.requireId(), "s-1"))
+    }
+
+    private companion object {
+        const val BLOCK_COST = 5
     }
 }

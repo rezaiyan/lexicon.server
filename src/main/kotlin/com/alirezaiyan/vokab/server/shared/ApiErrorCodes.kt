@@ -22,10 +22,16 @@ object ApiErrorCode {
 
     /** The voice conversation ended or sat idle too long (410); start a new one. */
     const val CONVERSATION_EXPIRED = "CONVERSATION_EXPIRED"
+
+    /** The conversation's paid turns are used up (409); resend the turn with `extendBlock` to buy more. */
+    const val CONVERSATION_BLOCK_USED_UP = "CONVERSATION_BLOCK_USED_UP"
 }
 
 /** A voice conversation that ended or idled out. Mapped to 410 with [ApiErrorCode.CONVERSATION_EXPIRED]. */
 class ConversationExpiredException : RuntimeException("This conversation has ended")
+
+/** The paid turns ran out. Mapped to 409 with [ApiErrorCode.CONVERSATION_BLOCK_USED_UP]; nothing was charged. */
+class ConversationBlockUsedUpException : RuntimeException("This conversation's paid turns are used up")
 
 /**
  * A third-party service we depend on (Apple, OpenRouter, ...) failed or answered unusably.

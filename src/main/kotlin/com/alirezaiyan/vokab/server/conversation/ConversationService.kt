@@ -4,6 +4,9 @@ import com.alirezaiyan.vokab.server.ai.AiClient
 import com.alirezaiyan.vokab.server.ai.AiOperation
 import com.alirezaiyan.vokab.server.ai.ChatMessage
 import com.alirezaiyan.vokab.server.ai.asPromptLabel
+import com.alirezaiyan.vokab.server.credits.CreditAction
+import com.alirezaiyan.vokab.server.credits.CreditCharger
+import com.alirezaiyan.vokab.server.shared.ConversationBlockUsedUpException
 import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.words.WordQueryService
@@ -24,7 +27,8 @@ private val logger = KotlinLogging.logger {}
  * transcript, asks the model for each reply and writes the recap. Model calls run outside any
  * transaction (they take seconds); only the short writes around them are transactional.
  *
- * No credit, plan or rate checks yet: they come in the last phase of the rollout (see the plan).
+ * Paid in credit blocks of [TURNS_PER_BLOCK] turns: starting buys the first, and a turn past the
+ * paid ones needs the learner's yes (`extendBlock`). A block whose reply fails is refunded.
  */
 @Service
 class ConversationService(
@@ -33,6 +37,7 @@ class ConversationService(
     private val memoryService: LearnerMemoryService,
     private val aiClient: AiClient,
     private val wordQueryService: WordQueryService,
+    private val creditCharger: CreditCharger,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -57,30 +62,32 @@ class ConversationService(
             sessionCorrections = emptyList(),
             turnsSinceCorrection = null,
         )
-        val opening = reply(
-            ConversationPrompts.system(brief),
-            listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
-        )
-
-        val now = Instant.now(clock)
-        val session = write {
-            sessionRepository.save(
-                ConversationSession(
-                    userId = userId,
-                    clientSessionId = request.clientSessionId,
-                    language = language,
-                    nativeLanguage = nativeLanguage,
-                    level = level,
-                    scenario = request.scenario,
-                    optCorrections = request.options.corrections,
-                    optDueWords = request.options.dueWords,
-                    optRecap = request.options.recap,
-                    focusWords = conversationMapper.writeValueAsString(focusWords),
-                    opening = opening.reply,
-                    startedAt = now,
-                    lastTurnAt = now,
-                ),
+        val session = creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) {
+            val opening = reply(
+                ConversationPrompts.system(brief),
+                listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
             )
+            val now = Instant.now(clock)
+            write {
+                sessionRepository.save(
+                    ConversationSession(
+                        userId = userId,
+                        clientSessionId = request.clientSessionId,
+                        language = language,
+                        nativeLanguage = nativeLanguage,
+                        level = level,
+                        scenario = request.scenario,
+                        optCorrections = request.options.corrections,
+                        optDueWords = request.options.dueWords,
+                        optRecap = request.options.recap,
+                        focusWords = conversationMapper.writeValueAsString(focusWords),
+                        opening = opening.reply,
+                        turnsPaid = TURNS_PER_BLOCK,
+                        startedAt = now,
+                        lastTurnAt = now,
+                    ),
+                )
+            }
         }
         logger.info {
             "Conversation ${session.id} started: userId=$userId, language=$language, scenario=${request.scenario}"
@@ -90,9 +97,25 @@ class ConversationService(
 
     fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
         val session = owned(userId, sessionId)
-        turnRepository.findBySessionIdAndClientTurnId(sessionId, request.clientTurnId)?.let { return it.toReply() }
+        turnRepository.findBySessionIdAndClientTurnId(sessionId, request.clientTurnId)
+            ?.let { return it.toReply().copy(turnsLeft = session.turnsLeft()) }
         requireActive(session)
 
+        // shortcut: two turns racing for the last paid slot can both pass; the app sends one turn at a time
+        if (session.turnsLeft() > 0) return exchange(session, request, newTurns = 0)
+        if (!request.extendBlock) throw ConversationBlockUsedUpException()
+        return creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) {
+            exchange(session, request, newTurns = TURNS_PER_BLOCK)
+        }
+    }
+
+    /** One learner line and the partner's answer, stored with [newTurns] more paid turns. */
+    private fun exchange(
+        session: ConversationSession,
+        request: ConversationTurnRequest,
+        newTurns: Int,
+    ): PartnerReplyDto {
+        val sessionId = requireNotNull(session.id)
         val text = request.text.trim()
         val history = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
         val messages = historyMessages(session, history) + ChatMessage(ChatMessage.Role.USER, text)
@@ -100,6 +123,7 @@ class ConversationService(
 
         return write {
             val fresh = sessionRepository.findById(sessionId).orElseThrow()
+            fresh.turnsPaid += newTurns
             fresh.turnsUsed += 1
             fresh.lastTurnAt = Instant.now(clock)
             turnRepository.save(
@@ -113,7 +137,7 @@ class ConversationService(
                     createdAt = fresh.lastTurnAt,
                 ),
             )
-            reply
+            reply.copy(turnsLeft = fresh.turnsLeft())
         }
     }
 
@@ -225,6 +249,9 @@ class ConversationService(
     companion object {
         val IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
         const val HISTORY_EXCHANGES = 12
+
+        /** Turns one [CreditAction.CONVERSATION_BLOCK] buys; cost per block is in `app.credits.costs`. */
+        const val TURNS_PER_BLOCK = 20
         private const val DUE_WORDS_SCANNED = 60
         private const val MAX_FOCUS_WORDS = 8
     }
@@ -232,10 +259,13 @@ class ConversationService(
 
 private fun ConversationSession.focusWordList(): List<String> = conversationMapper.readValue(focusWords)
 
+private fun ConversationSession.turnsLeft(): Int = (turnsPaid - turnsUsed).coerceAtLeast(0)
+
 private fun ConversationSession.toStartResponse() = StartConversationResponse(
     sessionId = requireNotNull(id),
     opening = PartnerReplyDto(reply = opening),
     focusWords = focusWordList(),
+    turnsLeft = turnsLeft(),
 )
 
 private fun ConversationTurn.toReply() = PartnerReplyDto(

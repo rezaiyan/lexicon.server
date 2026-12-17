@@ -47,17 +47,21 @@ data class ConversationTurnRequest(
     val clientTurnId: String,
     @field:NotBlank @field:Size(max = MAX_UTTERANCE_LENGTH)
     val text: String,
+    /** The learner agreed to pay for another block when this turn needs one. */
+    val extendBlock: Boolean = false,
 )
 
 /** [spoken]: the partner also corrected it out loud; otherwise it is only shown on screen. */
 data class CorrectionDto(val original: String, val corrected: String, val note: String, val spoken: Boolean = false)
 
-data class PartnerReplyDto(val reply: String, val correction: CorrectionDto? = null)
+/** [turnsLeft]: paid turns left after this one; set on turn replies only. */
+data class PartnerReplyDto(val reply: String, val correction: CorrectionDto? = null, val turnsLeft: Int? = null)
 
 data class StartConversationResponse(
     val sessionId: Long,
     val opening: PartnerReplyDto,
     val focusWords: List<String>,
+    val turnsLeft: Int,
 )
 
 data class RecapWordDto(val term: String, val translation: String)

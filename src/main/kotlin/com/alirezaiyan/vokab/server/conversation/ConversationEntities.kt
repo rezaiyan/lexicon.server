@@ -67,6 +67,10 @@ class ConversationSession(
     @Column(name = "turns_used", nullable = false)
     var turnsUsed: Int = 0,
 
+    /** Turns bought so far, one credit block at a time; a turn past this needs a new block. */
+    @Column(name = "turns_paid", nullable = false)
+    var turnsPaid: Int = 0,
+
     /** JSON recap, written when the session ends with the recap option on. */
     @Column
     var recap: String? = null,

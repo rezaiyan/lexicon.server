@@ -20,6 +20,7 @@ data class CreditProperties(
         CreditAction.AI_SUGGESTION to 3,
         CreditAction.AI_SUGGESTION_GUIDED to 3,
         CreditAction.TEXT_TRANSLATION to 1,
+        CreditAction.CONVERSATION_BLOCK to 5,
     ),
 ) {
     fun allowanceFor(level: AccessLevel): Int = when (level) {
@@ -43,4 +44,7 @@ enum class CreditAction {
 
     /** AI suggestions with the learner's own instructions; same price, its own ledger label. */
     AI_SUGGESTION_GUIDED,
+
+    /** A block of voice-conversation turns (start, or "keep talking"); the recap is included. */
+    CONVERSATION_BLOCK,
 }

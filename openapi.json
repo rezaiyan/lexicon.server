@@ -2096,13 +2096,16 @@
             "minLength" : 0,
             "type" : "string"
           },
+          "extendBlock" : {
+            "type" : "boolean"
+          },
           "text" : {
             "maxLength" : 500,
             "minLength" : 0,
             "type" : "string"
           }
         },
-        "required" : [ "clientTurnId", "text" ],
+        "required" : [ "clientTurnId", "extendBlock", "text" ],
         "type" : "object"
       },
       "CorrectionDto" : {
@@ -3392,6 +3395,10 @@
           },
           "reply" : {
             "type" : "string"
+          },
+          "turnsLeft" : {
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
           }
         },
         "required" : [ "reply" ],
@@ -4130,9 +4137,13 @@
           "sessionId" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "turnsLeft" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
-        "required" : [ "focusWords", "opening", "sessionId" ],
+        "required" : [ "focusWords", "opening", "sessionId", "turnsLeft" ],
         "type" : "object"
       },
       "StreakResponse" : {

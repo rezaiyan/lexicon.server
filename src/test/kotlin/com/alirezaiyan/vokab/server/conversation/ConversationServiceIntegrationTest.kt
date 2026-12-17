@@ -406,6 +406,6 @@ class ConversationServiceIntegrationTest {
     }
 
     private companion object {
-        const val BLOCK_COST = 5
+        const val BLOCK_COST = 10
     }
 }

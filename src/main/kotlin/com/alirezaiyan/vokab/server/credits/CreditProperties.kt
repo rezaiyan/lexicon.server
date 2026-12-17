@@ -20,7 +20,7 @@ data class CreditProperties(
         CreditAction.AI_SUGGESTION to 3,
         CreditAction.AI_SUGGESTION_GUIDED to 3,
         CreditAction.TEXT_TRANSLATION to 1,
-        CreditAction.CONVERSATION_BLOCK to 5,
+        CreditAction.CONVERSATION_BLOCK to 10,
     ),
 ) {
     fun allowanceFor(level: AccessLevel): Int = when (level) {

@@ -151,7 +151,7 @@ app:
       AI_SUGGESTION_GUIDED: ${CREDITS_COST_SUGGESTION:3}
       TEXT_TRANSLATION: ${CREDITS_COST_TRANSLATION:1}
       # A block of voice-conversation turns (ConversationService.TURNS_PER_BLOCK), recap included
-      CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:5}
+      CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:10}
 
   # Per-user call limits on the AI endpoints; each limit resets in full every window.
   rate-limit:

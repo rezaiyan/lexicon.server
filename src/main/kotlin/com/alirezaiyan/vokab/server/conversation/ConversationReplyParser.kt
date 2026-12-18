@@ -14,7 +14,7 @@ internal val conversationMapper = jacksonMapperBuilder()
 private const val MAX_FIELD = 400
 private const val MAX_MISTAKES = 5
 private const val MAX_NEW_WORDS = 8
-private const val MAX_FACTS = 6
+private const val MAX_FACTS = 12
 private const val MAX_PATTERN_NAME = 80
 private val CEFR_LEVELS = setOf("A1", "A2", "B1", "B2", "C1", "C2")
 

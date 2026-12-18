@@ -145,6 +145,26 @@ class AiServiceTest {
         assertThrows<UserFacingException> { service.translateText("Hello", "German") }
     }
 
+    // ── exampleSentence ───────────────────────────────────────────────────────
+
+    @Test
+    fun `exampleSentence reads the sentence and its translation and strips quotes`() {
+        expectChat().andExpect(promptContains("verpassen"))
+            .andRespond(answer("\n„Ich habe den Zug verpasst.“\nI missed the train.\n"))
+
+        val example = service.exampleSentence("verpassen", "to miss", "German", "English")
+
+        assertEquals("Ich habe den Zug verpasst.", example.sentence)
+        assertEquals("I missed the train.", example.translation)
+    }
+
+    @Test
+    fun `exampleSentence reports an empty answer to the user`() {
+        expectChat().andRespond(answer(""))
+
+        assertThrows<UserFacingException> { service.exampleSentence("verpassen", "", "German", "English") }
+    }
+
     // ── generateVocabularyFromPreferences ─────────────────────────────────────
 
     @Test

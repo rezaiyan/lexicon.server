@@ -65,9 +65,12 @@ internal object LearnerMemoryMerge {
             val streak = known.streak + 1
             if (streak >= FIXED_STREAK) byKey.remove(key) else byKey[key] = known.copy(streak = streak)
         }
-        val facts = (memory.facts + lessons.facts.map { it.trim() }.filter { it.isNotEmpty() })
-            .reversed().distinctBy { it.lowercase() }.reversed()
-            .takeLast(MAX_FACTS)
+        // The reviewer returns the whole updated list (merged, outdated facts replaced); none keeps the old one.
+        // shortcut: a reviewer that drops a known fact forgets it; the learner can still see and edit memory
+        val facts = lessons.facts.map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .ifEmpty { memory.facts }
+            .take(MAX_FACTS)
         return LearnerMemory(
             facts = facts,
             patterns = byKey.values.sortedByDescending { it.count }.take(MAX_PATTERNS),

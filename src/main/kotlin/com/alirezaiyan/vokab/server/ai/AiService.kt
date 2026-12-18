@@ -207,6 +207,28 @@ class AiService(
             ?: throw UserFacingException("Translation failed. Please try again.")
     }
 
+    /** A short example sentence using [word] in [language], with its [nativeLanguage] translation. */
+    fun exampleSentence(
+        word: String,
+        meaning: String,
+        language: String,
+        nativeLanguage: String,
+    ): ExampleSentenceResponse {
+        val prompt = promptTemplates.render(
+            Prompt.EXAMPLE_SENTENCE,
+            mapOf(
+                "word" to word.asPromptLabel(),
+                "meaning" to meaning.asPromptLabel().ifEmpty { "unknown" },
+                "language" to language.asPromptLabel(),
+                "nativeLanguage" to nativeLanguage.asPromptLabel(),
+            ),
+        )
+        val lines = aiClient.complete(prompt, AiOperation.EXAMPLE_SENTENCE).orEmpty()
+            .lines().map { it.trim().trim('"', '„', '“', '”', '«', '»') }.filter { it.isNotEmpty() }
+        val sentence = lines.firstOrNull() ?: throw UserFacingException("No example this time. Please try again.")
+        return ExampleSentenceResponse(sentence = sentence, translation = lines.getOrNull(1).orEmpty())
+    }
+
     /**
      * Generates [count] vocabulary items in [targetLanguage] with [nativeLanguage] translations,
      * pitched at [currentLevel], plus some headroom so the caller can drop duplicates and still

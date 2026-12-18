@@ -21,6 +21,7 @@ data class CreditProperties(
         CreditAction.AI_SUGGESTION_GUIDED to 3,
         CreditAction.TEXT_TRANSLATION to 1,
         CreditAction.CONVERSATION_BLOCK to 10,
+        CreditAction.EXAMPLE_SENTENCE to 1,
     ),
 ) {
     fun allowanceFor(level: AccessLevel): Int = when (level) {
@@ -47,4 +48,7 @@ enum class CreditAction {
 
     /** A block of voice-conversation turns (start, or "keep talking"); the recap is included. */
     CONVERSATION_BLOCK,
+
+    /** One example sentence (and its translation) for a saved word. */
+    EXAMPLE_SENTENCE,
 }

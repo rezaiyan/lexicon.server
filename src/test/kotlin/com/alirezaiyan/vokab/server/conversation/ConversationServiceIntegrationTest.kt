@@ -28,6 +28,7 @@ import org.springframework.test.context.ActiveProfiles
 import java.time.Clock
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -107,6 +108,9 @@ class ConversationServiceIntegrationTest {
 
     private fun balance() = credits.balance(user.requireId()).balance
 
+    /** The first conversation is free; tests about paying start from the second one. */
+    private fun useFreeConversation() = start("s-free")
+
     private fun useUpPaidTurns(sessionId: Long) {
         jdbc.update("UPDATE conversation_sessions SET turns_paid = turns_used WHERE id = ?", sessionId)
     }
@@ -159,10 +163,24 @@ class ConversationServiceIntegrationTest {
             listOf(
                 ChatMessage.Role.USER to ConversationPrompts.OPENING_CUE,
                 ChatMessage.Role.ASSISTANT to "Hallo! Was darf es sein?",
-                ChatMessage.Role.USER to "Ich möchten Kaffee",
             ),
-            messages,
+            messages.dropLast(1),
         )
+        val (role, text) = messages.last()
+        assertEquals(ChatMessage.Role.USER, role)
+        assertTrue(text.startsWith("Ich möchten Kaffee\n\n(Note from the app:"), text)
+    }
+
+    @Test
+    fun `a correction that does not quote this message is dropped`() {
+        val session = start()
+        ai.answers += """{"reply": "Schön!", "correction": """ +
+            """{"original": "mein Katze", "corrected": "meine Katze", "note": "x", "spoken": false}}"""
+
+        val reply = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Sie schläft viel"))
+
+        assertEquals("Schön!", reply.reply)
+        assertNull(reply.correction)
     }
 
     @Test
@@ -295,9 +313,9 @@ class ConversationServiceIntegrationTest {
 
         service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Mit Milch"))
 
-        val system = ai.calls.last().first
+        val (system, messages) = ai.calls.last()
         assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
-        assertTrue("You corrected something out loud in your last turn" in system, system)
+        assertTrue("You corrected something out loud last turn" in messages.last().text)
     }
 
     @Test
@@ -311,9 +329,9 @@ class ConversationServiceIntegrationTest {
         service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Mit Milch"))
 
         assertEquals("Ich möchte", shown.correction?.corrected)
-        val system = ai.calls.last().first
+        val (system, messages) = ai.calls.last()
         assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
-        assertTrue("not corrected anything out loud yet" in system, system)
+        assertTrue("correct it out loud this time" in messages.last().text)
     }
 
     @Test
@@ -328,7 +346,32 @@ class ConversationServiceIntegrationTest {
     }
 
     @Test
+    fun `the first conversation is free`() {
+        assertTrue(service.isFirstConversation(user.requireId()))
+        val before = balance()
+
+        val session = start()
+
+        assertEquals(before, balance())
+        assertEquals(ConversationService.TURNS_PER_BLOCK, session.turnsLeft)
+        assertFalse(service.isFirstConversation(user.requireId()))
+    }
+
+    @Test
+    fun `a reply that repeats the last line is asked again`() {
+        val session = start()
+        ai.answers += """{"reply": "Hallo! Was darf es sein?", "correction": null}"""
+        ai.answers += """{"reply": "Ein Kaffee, gern!", "correction": null}"""
+
+        val reply = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
+
+        assertEquals("Ein Kaffee, gern!", reply.reply)
+        assertEquals(3, ai.calls.size)
+    }
+
+    @Test
     fun `starting spends one block and the turns it buys`() {
+        useFreeConversation()
         val before = balance()
 
         val session = start()
@@ -343,6 +386,7 @@ class ConversationServiceIntegrationTest {
 
     @Test
     fun `a failed opening is refunded`() {
+        useFreeConversation()
         val before = balance()
         ai.answers += null
 
@@ -393,6 +437,8 @@ class ConversationServiceIntegrationTest {
 
     @Test
     fun `without credits a conversation does not start`() {
+        useFreeConversation()
+        ai.calls.clear()
         balance() // creates the wallet
         jdbc.update(
             "UPDATE credit_wallets SET allowance_remaining = 0, bonus_balance = 0 WHERE user_id = ?",

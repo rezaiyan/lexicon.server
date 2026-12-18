@@ -116,6 +116,11 @@ app:
     base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
     model: ${OPENROUTER_MODEL:anthropic/claude-haiku-4.5}
     judge-model: ${OPENROUTER_JUDGE_MODEL:}
+    # The voice partner (replies + recap); blank = model. Haiku 4.5 missed most mistakes and made its own;
+    # Sonnet 5.5 corrects reliably at the same speed for ~2.4x the cost (2026-12-18 eval, ConversationEvalTest).
+    conversation-model: ${OPENROUTER_CONVERSATION_MODEL:anthropic/claude-sonnet-5.5}
+    # Sonnet 5.5 can't turn reasoning off; minimal keeps a voice reply under ~2 s. Blank = model default.
+    conversation-reasoning: ${OPENROUTER_CONVERSATION_REASONING:minimal}
     timeout-seconds: ${OPENROUTER_TIMEOUT_SECONDS:60}
     # max_tokens for short answers (insights, reminders, translation, judges). Photo extraction and
     # vocabulary suggestions (8192) and comeback rescue (2048) have their own caps in AiOperation.
@@ -152,6 +157,7 @@ app:
       TEXT_TRANSLATION: ${CREDITS_COST_TRANSLATION:1}
       # A block of voice-conversation turns (ConversationService.TURNS_PER_BLOCK), recap included
       CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:10}
+      EXAMPLE_SENTENCE: ${CREDITS_COST_EXAMPLE:1}
 
   # Per-user call limits on the AI endpoints; each limit resets in full every window.
   rate-limit:

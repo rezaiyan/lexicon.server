@@ -146,6 +146,18 @@ class AiController(
         )))
     }
     
+    @PostMapping("/example-sentence")
+    fun exampleSentence(
+        @AuthenticationPrincipal user: AuthUser,
+        @Valid @RequestBody request: ExampleSentenceRequest,
+    ): ResponseEntity<ApiResponse<ExampleSentenceResponse>> {
+        consumeRateLimit(user, rateLimitConfig.getAiBucket(user.id.toString()), "example sentence")
+        val example = creditCharger.charge(user.id, CreditAction.EXAMPLE_SENTENCE) {
+            aiService.exampleSentence(request.word, request.translation, request.language, request.nativeLanguage)
+        }
+        return ResponseEntity.ok(ApiResponse(success = true, data = example))
+    }
+
     @PostMapping("/suggest-vocabulary")
     fun suggestVocabulary(
         @AuthenticationPrincipal user: AuthUser,

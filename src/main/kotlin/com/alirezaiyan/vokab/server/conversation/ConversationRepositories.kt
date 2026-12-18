@@ -8,6 +8,8 @@ interface ConversationSessionRepository : JpaRepository<ConversationSession, Lon
     fun findByUserIdAndClientSessionId(userId: Long, clientSessionId: String): ConversationSession?
 
     fun findByIdAndUserId(id: Long, userId: Long): ConversationSession?
+
+    fun existsByUserId(userId: Long): Boolean
 }
 
 @Repository

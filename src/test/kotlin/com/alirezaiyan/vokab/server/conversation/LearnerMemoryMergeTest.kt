@@ -54,6 +54,20 @@ class LearnerMemoryMergeTest {
     }
 
     @Test
+    fun `the reviewer's updated fact list replaces the old one and an empty one keeps it`() {
+        val old = LearnerMemory(facts = listOf("Works on an app since two weeks", "Has a cat"))
+        val updated = LearnerMemoryMerge.merge(
+            old,
+            SessionLessons(facts = listOf("Works on a React Native app", "Has a cat")),
+            today,
+        )
+        val kept = LearnerMemoryMerge.merge(old, SessionLessons(), today)
+
+        assertEquals(listOf("Works on a React Native app", "Has a cat"), updated.facts)
+        assertEquals(old.facts, kept.facts)
+    }
+
+    @Test
     fun `facts are deduplicated and patterns sorted by count`() {
         val merged = LearnerMemoryMerge.merge(
             LearnerMemory(facts = listOf("Has a dog"), patterns = listOf(weil), sessions = 3),

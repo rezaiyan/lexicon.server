@@ -107,6 +107,10 @@ data class OpenRouterConfig(
     var model: String = "anthropic/claude-haiku-4.5",
     /** Model for second-opinion checks (the rescue copy judge); blank = [model]. */
     var judgeModel: String = "",
+    /** Model for the voice partner's replies and recap; blank = [model]. */
+    var conversationModel: String = "",
+    /** OpenRouter reasoning effort for the voice partner (none, minimal, low...); blank = model default. */
+    var conversationReasoning: String = "",
     var timeoutSeconds: Long = 60,
     /**
      * `max_tokens` for calls whose answer is a few sentences or a small JSON object. Long answers

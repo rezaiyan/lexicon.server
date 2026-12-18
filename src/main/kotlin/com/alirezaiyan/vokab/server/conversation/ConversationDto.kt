@@ -84,6 +84,8 @@ data class LearnerMemoryDto(
     val patterns: List<MistakePatternDto>,
     val nextFocus: String?,
     val sessions: Int,
+    /** The learner has never had a conversation, so the first one is free. Not per language. */
+    val firstConversationFree: Boolean = false,
 )
 
 /** Removes one remembered fact and/or one mistake pattern. */

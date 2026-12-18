@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.ai
 
 import com.alirezaiyan.vokab.server.shared.AiRestClient
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.alirezaiyan.vokab.server.shared.AppProperties
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.shared.describe
@@ -51,7 +52,12 @@ class OpenRouterClient(
         val messages: List<Message>,
         val max_tokens: Int,
         val usage: UsageOption = UsageOption(include = true),
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        val reasoning: ReasoningOption? = null,
     )
+
+    /** Thinking effort; a live voice reply can't wait for long reasoning (some models can't turn it off). */
+    private data class ReasoningOption(val effort: String)
 
     private data class UsageOption(val include: Boolean)
 
@@ -119,7 +125,11 @@ class OpenRouterClient(
     /** A judging call may use its own model, so a check isn't graded by the model that wrote the text. */
     private fun modelFor(operation: AiOperation): String {
         val config = appProperties.openrouter
-        return if (operation.judge && config.judgeModel.isNotBlank()) config.judgeModel else config.model
+        return when {
+            operation.judge && config.judgeModel.isNotBlank() -> config.judgeModel
+            operation.conversation && config.conversationModel.isNotBlank() -> config.conversationModel
+            else -> config.model
+        }
     }
 
     /** Response bodies are logged, never put into exception messages. */
@@ -129,6 +139,9 @@ class OpenRouterClient(
             model = model,
             messages = messages,
             max_tokens = operation.maxTokens ?: appProperties.openrouter.maxTokens,
+            reasoning = appProperties.openrouter.conversationReasoning
+                .takeIf { operation.conversation && it.isNotBlank() }
+                ?.let(::ReasoningOption),
         )
         val response = post(request, operation.tag)
         response?.error?.let { error ->

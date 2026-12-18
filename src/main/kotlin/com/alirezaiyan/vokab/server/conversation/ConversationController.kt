@@ -29,7 +29,8 @@ class ConversationController(
         @AuthenticationPrincipal user: AuthUser,
         @RequestParam language: String,
     ): ResponseEntity<ApiResponse<LearnerMemoryDto>> =
-        ResponseEntity.ok(ApiResponse(success = true, data = memoryService.get(user.id, language)))
+        ResponseEntity.ok(ApiResponse(success = true, data = memoryService.get(user.id, language)
+            .copy(firstConversationFree = conversationService.isFirstConversation(user.id))))
 
     @PostMapping("/memory/forget")
     fun forget(

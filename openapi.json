@@ -232,6 +232,28 @@
         "required" : [ "success" ],
         "type" : "object"
       },
+      "ApiResponseExampleSentenceResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/ExampleSentenceResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
       "ApiResponseExtractWordsResponse" : {
         "properties" : {
           "code" : {
@@ -2384,6 +2406,44 @@
         "required" : [ "consecutiveIgnores", "openRatePercent" ],
         "type" : "object"
       },
+      "ExampleSentenceRequest" : {
+        "properties" : {
+          "language" : {
+            "maxLength" : 40,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "nativeLanguage" : {
+            "maxLength" : 40,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "translation" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "word" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "language", "nativeLanguage", "translation", "word" ],
+        "type" : "object"
+      },
+      "ExampleSentenceResponse" : {
+        "properties" : {
+          "sentence" : {
+            "type" : "string"
+          },
+          "translation" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "sentence", "translation" ],
+        "type" : "object"
+      },
       "ExtractVocabularyRequest" : {
         "properties" : {
           "extractSentences" : {
@@ -2774,6 +2834,9 @@
             },
             "type" : "array"
           },
+          "firstConversationFree" : {
+            "type" : "boolean"
+          },
           "language" : {
             "type" : "string"
           },
@@ -2794,7 +2857,7 @@
             "type" : "integer"
           }
         },
-        "required" : [ "facts", "language", "patterns", "sessions" ],
+        "required" : [ "facts", "firstConversationFree", "language", "patterns", "sessions" ],
         "type" : "object"
       },
       "LevelCountDto" : {
@@ -6452,6 +6515,34 @@
           }
         },
         "tags" : [ "support-admin-controller" ]
+      }
+    },
+    "/api/v1/ai/example-sentence" : {
+      "post" : {
+        "operationId" : "exampleSentence",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExampleSentenceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseExampleSentenceResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ai-controller" ]
       }
     },
     "/api/v1/ai/extract-vocabulary" : {

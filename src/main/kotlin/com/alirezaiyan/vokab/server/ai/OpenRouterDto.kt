@@ -64,6 +64,25 @@ data class TranslateTextResponse(
     val translation: String
 )
 
+/** One saved word to write an example sentence for. */
+data class ExampleSentenceRequest(
+    @field:NotBlank(message = "Word is required")
+    @field:Size(max = MAX_EXAMPLE_WORD_LENGTH)
+    val word: String,
+    @field:Size(max = MAX_EXAMPLE_WORD_LENGTH)
+    val translation: String = "",
+    @field:NotBlank(message = "Language is required")
+    @field:Size(max = MAX_LANGUAGE_LENGTH)
+    val language: String,
+    @field:NotBlank(message = "Native language is required")
+    @field:Size(max = MAX_LANGUAGE_LENGTH)
+    val nativeLanguage: String,
+)
+
+data class ExampleSentenceResponse(val sentence: String, val translation: String)
+
+const val MAX_EXAMPLE_WORD_LENGTH = 200
+
 // --- Suggest vocabulary by language preferences ---
 
 data class SuggestVocabularyRequest(

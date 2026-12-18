@@ -16,7 +16,13 @@ private const val RESCUE_MAX_TOKENS = 2048
  * checks another call's output and runs on `app.openrouter.judge-model` when that is set.
  * [maxTokens] caps the answer; null means `app.openrouter.max-tokens` (short answers).
  */
-enum class AiOperation(val tag: String, val judge: Boolean = false, val maxTokens: Int? = null) {
+enum class AiOperation(
+    val tag: String,
+    val judge: Boolean = false,
+    val maxTokens: Int? = null,
+    /** Runs on the conversation model when one is configured. */
+    val conversation: Boolean = false,
+) {
     IMAGE_EXTRACTION("image extraction", maxTokens = LIST_MAX_TOKENS),
     CELEBRATION_INSIGHT("celebration insight"),
     STREAK_RESET_WARNING("streak reset warning"),
@@ -24,6 +30,7 @@ enum class AiOperation(val tag: String, val judge: Boolean = false, val maxToken
     MILESTONE_MESSAGE("milestone message"),
     STREAK_REMINDER("streak reminder"),
     TRANSLATION("translation"),
+    EXAMPLE_SENTENCE("example sentence"),
     SUGGEST_VOCABULARY("suggest vocabulary", maxTokens = LIST_MAX_TOKENS),
     NOTIFICATION_ADVICE("notification advice"),
     COMEBACK_RESCUE("comeback rescue", maxTokens = RESCUE_MAX_TOKENS),
@@ -31,10 +38,10 @@ enum class AiOperation(val tag: String, val judge: Boolean = false, val maxToken
     INSTRUCTION_GUARD("instruction guard", judge = true),
 
     /** One spoken reply of the voice partner (1–3 sentences plus an optional correction, as JSON). */
-    CONVERSATION_TURN("conversation turn", maxTokens = 400),
+    CONVERSATION_TURN("conversation turn", maxTokens = 400, conversation = true),
 
     /** End-of-session summary, mistakes and new words, as JSON. */
-    CONVERSATION_RECAP("conversation recap", maxTokens = 1500),
+    CONVERSATION_RECAP("conversation recap", maxTokens = 1500, conversation = true),
 }
 
 /** One message of a multi-turn [AiClient.chat]: the learner ([USER]) or the model ([ASSISTANT]). */

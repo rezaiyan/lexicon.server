@@ -62,7 +62,7 @@ class ConversationService(
             sessionCorrections = emptyList(),
             turnsSinceCorrection = null,
         )
-        val session = creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) {
+        val open = {
             val opening = reply(
                 ConversationPrompts.system(brief),
                 listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
@@ -89,11 +89,21 @@ class ConversationService(
                 )
             }
         }
+        // The first conversation ever is free, so free users can try the partner before paying for it.
+        // shortcut: two first starts racing can both be free; the app starts one conversation at a time
+        val session = if (isFirstConversation(userId)) {
+            open()
+        } else {
+            creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) { open() }
+        }
         logger.info {
             "Conversation ${session.id} started: userId=$userId, language=$language, scenario=${request.scenario}"
         }
         return session.toStartResponse()
     }
+
+    /** True until the learner's first conversation has started: that one costs no credits. */
+    fun isFirstConversation(userId: Long): Boolean = !sessionRepository.existsByUserId(userId)
 
     fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
         val session = owned(userId, sessionId)
@@ -118,8 +128,19 @@ class ConversationService(
         val sessionId = requireNotNull(session.id)
         val text = request.text.trim()
         val history = turnRepository.findAllBySessionIdOrderBySeq(sessionId)
-        val messages = historyMessages(session, history) + ChatMessage(ChatMessage.Role.USER, text)
-        val reply = reply(ConversationPrompts.system(session.brief(history)), messages)
+        val brief = session.brief(history)
+        val note = ConversationPrompts.turnNote(brief).orEmpty()
+        val messages = historyMessages(session, history) + ChatMessage(ChatMessage.Role.USER, text + note)
+        val system = ConversationPrompts.system(brief)
+        val previous = history.lastOrNull()?.reply ?: session.opening
+        // The model sometimes says its last line again instead of answering; one retry fixes it.
+        val answer = reply(system, messages).takeUnless { it.reply.sameLineAs(previous) }
+            ?: reply("$system\n$REPEATED_LINE", messages)
+        // The model sometimes repeats an earlier correction: one has to quote this message to be shown.
+        val reply = answer.correction
+            ?.takeUnless { text.normalized().contains(it.original.normalized()) }
+            ?.let { answer.copy(correction = null) }
+            ?: answer
 
         return write {
             val fresh = sessionRepository.findById(sessionId).orElseThrow()
@@ -185,6 +206,7 @@ class ConversationService(
             ConversationInput.displayName(session.nativeLanguage),
             session.level,
             memory.patterns.map { it.pattern },
+            memory.facts,
         )
         val transcript = ConversationPrompts.transcript(session.opening, turns)
         aiClient.chat(system, listOf(ChatMessage(ChatMessage.Role.USER, transcript)), AiOperation.CONVERSATION_RECAP)
@@ -240,6 +262,7 @@ class ConversationService(
             memory = memoryService.load(userId, language),
             sessionCorrections = corrections.filterNotNull(),
             turnsSinceCorrection = if (lastCorrected < 0) null else history.size - 1 - lastCorrected,
+            learnerTurn = history.size + 1,
         )
     }
 
@@ -249,6 +272,8 @@ class ConversationService(
     companion object {
         val IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
         const val HISTORY_EXCHANGES = 12
+        private const val REPEATED_LINE =
+            "Your previous answer only repeated what you said before. Answer their message."
 
         /** Turns one [CreditAction.CONVERSATION_BLOCK] buys; cost per block is in `app.credits.costs`. */
         const val TURNS_PER_BLOCK = 20
@@ -256,6 +281,10 @@ class ConversationService(
         private const val MAX_FOCUS_WORDS = 8
     }
 }
+
+private fun String.normalized() = lowercase().filter { it.isLetterOrDigit() }
+
+private fun String.sameLineAs(other: String): Boolean = normalized() == other.normalized()
 
 private fun ConversationSession.focusWordList(): List<String> = conversationMapper.readValue(focusWords)
 

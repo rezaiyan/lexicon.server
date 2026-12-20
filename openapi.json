@@ -5421,6 +5421,10 @@
       },
       "WordDto" : {
         "properties" : {
+          "createdAt" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
           "description" : {
             "maxLength" : 5000,
             "minLength" : 0,

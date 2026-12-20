@@ -170,4 +170,5 @@ internal fun Word.toDto(): WordDto = WordDto(
     nextReviewDate = nextReviewDate,
     tagIds = tags.mapNotNull { it.id },
     updatedAt = updatedAt.toEpochMilli(),
+    createdAt = createdAt.toEpochMilli(),
 )

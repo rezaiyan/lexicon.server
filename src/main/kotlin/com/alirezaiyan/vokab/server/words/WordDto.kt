@@ -39,6 +39,8 @@ data class WordDto(
     @field:Size(max = MAX_TAGS_PER_WORD)
     val tagIds: List<Long> = emptyList(),
     val updatedAt: Long? = null,
+    /** When the word was first saved; ignored on upload. */
+    val createdAt: Long? = null,
 )
 
 data class UpsertWordsRequest(

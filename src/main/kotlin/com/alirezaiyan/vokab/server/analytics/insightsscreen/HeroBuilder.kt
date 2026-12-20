@@ -24,17 +24,17 @@ object HeroBuilder {
     }
 
     private fun headline(snapshot: LearnerSnapshot, thisWeek: Int, lastWeek: Int): String {
-        if (thisWeek == 0) return "A fresh week to learn"
+        if (thisWeek == 0) return snapshot.text("hero.freshWeek")
         val pastWeeks = (1L until HISTORY_WEEKS).map { back ->
             val start = snapshot.weekStart.minusWeeks(back)
             snapshot.reviewsIn(Period(start, start.plusDays(6))).size
         }
         val hasHistory = pastWeeks.any { it > 0 }
         return when {
-            hasHistory && thisWeek > pastWeeks.max() -> "Your best week in $HISTORY_WEEKS weeks"
-            !hasHistory && lastWeek == 0 -> "Great start to your week"
-            thisWeek > lastWeek -> "Ahead of last week"
-            else -> "Keep the rhythm going"
+            hasHistory && thisWeek > pastWeeks.max() -> snapshot.text("hero.bestWeek", HISTORY_WEEKS)
+            !hasHistory && lastWeek == 0 -> snapshot.text("hero.greatStart")
+            thisWeek > lastWeek -> snapshot.text("hero.aheadOfLastWeek")
+            else -> snapshot.text("hero.keepRhythm")
         }
     }
 }

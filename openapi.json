@@ -5327,6 +5327,20 @@
         "required" : [ "clientTimestampMs", "eventName", "properties" ],
         "type" : "object"
       },
+      "TrackEventsRequest" : {
+        "properties" : {
+          "events" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TrackEventRequest"
+            },
+            "maxItems" : 100,
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "events" ],
+        "type" : "object"
+      },
       "TranslateTextRequest" : {
         "properties" : {
           "targetLanguage" : {
@@ -8126,6 +8140,34 @@
             "application/json" : {
               "schema" : {
                 "$ref" : "#/components/schemas/TrackEventRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseUnit"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "event-controller" ]
+      }
+    },
+    "/api/v1/events/batch" : {
+      "post" : {
+        "operationId" : "trackEvents",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TrackEventsRequest"
               }
             }
           },

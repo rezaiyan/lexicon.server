@@ -38,6 +38,7 @@ class NotificationContentBuilderTest {
     private lateinit var dailyInsightService: DailyInsightService
     private lateinit var milestoneDetector: MilestoneDetector
     private lateinit var dueWordQueries: DueWordQueries
+    private lateinit var pushLanguage: PushLanguage
 
     private lateinit var notificationContentBuilder: NotificationContentBuilder
 
@@ -50,6 +51,8 @@ class NotificationContentBuilderTest {
         milestoneDetector = mockk()
         dueWordQueries = mockk()
         every { dueWordQueries.dueWords(any(), any()) } returns emptyList()
+        pushLanguage = mockk()
+        every { pushLanguage.textsFor(any()) } returns PushTexts.ENGLISH
 
         notificationContentBuilder = NotificationContentBuilder(
             aiService,
@@ -58,6 +61,7 @@ class NotificationContentBuilderTest {
             dailyInsightService,
             milestoneDetector,
             dueWordQueries,
+            pushLanguage,
             fixedClock(),
         )
     }
@@ -127,7 +131,7 @@ class NotificationContentBuilderTest {
     fun `should say the streak resets within the hour late in the UTC day`() {
         val builder = NotificationContentBuilder(
             aiService, userProgressService, learnerSignals, dailyInsightService, milestoneDetector, dueWordQueries,
-            fixedClock(Instant.parse("2026-06-17T23:30:00Z")),
+            pushLanguage, fixedClock(Instant.parse("2026-06-17T23:30:00Z")),
         )
         val user = createUser(currentStreak = 4)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats()
@@ -408,7 +412,7 @@ class NotificationContentBuilderTest {
 
         // Assert
         assertEquals(NotificationType.PROGRESS_MILESTONE, result.type)
-        assertEquals("100 words!", result.title)
+        assertEquals("100 words collected 🏆", result.title)
         assertEquals("Amazing milestone!", result.body)
         assertEquals("milestone", result.data["type"])
         assertEquals("words_added", result.data["milestone_type"])
@@ -430,7 +434,8 @@ class NotificationContentBuilderTest {
         val result = notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE)
 
         // Assert
-        assertTrue(result.body.contains("100 words in your collection"))
+        assertTrue(result.title.contains("100"))
+        assertEquals("That's a list worth learning.", result.body)
     }
 
     @Test
@@ -554,7 +559,7 @@ class NotificationContentBuilderTest {
     }
 
     @Test
-    fun `should return loss_aversion payload about fading vocabulary when streak is 0`() {
+    fun `should return loss_aversion payload that names no loss when streak is 0`() {
         val user  = createUser(currentStreak = 0)
         val stats = createProgressStats(dueCards = 5)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
@@ -648,6 +653,26 @@ class NotificationContentBuilderTest {
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
+    }
+
+    // ── Other languages ───────────────────────────────────────────────────────
+
+    @Test
+    fun `should write the push in the language of the app`() {
+        val user = createUser(currentStreak = 7)
+        every { pushLanguage.textsFor(user.requireId()) } returns PushTexts.of("de")
+        every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 1)
+        every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "es"
+        every { dueWordQueries.dueWords(user.requireId(), any()) } returns
+            listOf(DueWordRow(1, level = 3, nextReviewDate = 1, text = "la mesa"))
+
+        val due = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val streak = notificationContentBuilder.build(user, NotificationType.STREAK_RISK)
+
+        assertEquals("Weißt du noch: „la mesa“?", due.title)
+        assertTrue(due.body.startsWith("Spanisch: 1 Wort, etwa 1 Min."), due.body)
+        // No AI copy outside English: aiService has no stub and would throw
+        assertEquals("Eine kurze Wiederholung hält deine Serie von 7 Tagen am Leben.", streak.body)
     }
 
     // ── Factory functions ──────────────────────────────────────────────────────

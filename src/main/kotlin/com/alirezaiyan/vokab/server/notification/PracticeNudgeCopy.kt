@@ -13,23 +13,16 @@ internal fun practiceNudgePayload(
     type: NotificationType,
     history: PracticeHistory?,
     now: Instant,
+    texts: PushTexts,
 ): NotificationPayload {
-    val (title, body) = when (type) {
-        NotificationType.WORD_RUSH -> {
-            val bestScore = history?.bestWordRushScore ?: 0
-            if (PracticeNudgePolicy.isRegular(history?.lastWordRushAt, now) && bestScore > 0) {
-                "Beat your best: $bestScore ⚡" to "A quick Word Rush round with the words you're learning."
-            } else {
-                "Up for a quick game? ⚡" to "Word Rush turns your words into a fast round. How far can you get?"
-            }
-        }
+    val bestScore = history?.bestWordRushScore ?: 0
+    val key = when (type) {
+        NotificationType.WORD_RUSH ->
+            if (PracticeNudgePolicy.isRegular(history?.lastWordRushAt, now) && bestScore > 0) "rush.best" else "rush.new"
         NotificationType.LISTENING ->
-            if (PracticeNudgePolicy.isRegular(history?.lastListeningAt, now)) {
-                "Practice by ear 🎧" to "Hands busy? Press play and listen through your words."
-            } else {
-                "Learn with your ears 🎧" to "Listening mode reads your words and translations aloud, hands-free."
-            }
+            if (PracticeNudgePolicy.isRegular(history?.lastListeningAt, now)) "listen.back" else "listen.new"
         else -> error("Not a practice nudge: $type")
     }
-    return NotificationPayload(title, body, mapOf("type" to type.name.lowercase()), type)
+    val data = mapOf("type" to type.name.lowercase())
+    return NotificationPayload(texts["$key.title", bestScore], texts["$key.body"], data, type)
 }

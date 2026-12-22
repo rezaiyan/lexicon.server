@@ -8231,6 +8231,14 @@
     "/api/v1/notifications/register-token" : {
       "post" : {
         "operationId" : "registerPushToken",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Accept-Language",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {

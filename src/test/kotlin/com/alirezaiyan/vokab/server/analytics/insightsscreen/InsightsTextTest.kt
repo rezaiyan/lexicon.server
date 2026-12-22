@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.analytics.insightsscreen
 
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.rules.StreakAtRiskRule
+import com.alirezaiyan.vokab.server.shared.AppText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.util.Locale
@@ -8,16 +9,18 @@ import java.util.Properties
 
 class InsightsTextTest {
 
-    private fun keys(suffix: String): Set<String> = Properties().apply {
-        val stream = requireNotNull(InsightsTextTest::class.java.getResourceAsStream("/i18n/insights$suffix.properties")) { suffix }
+    private fun keys(bundle: String, suffix: String): Set<String> = Properties().apply {
+        val stream = requireNotNull(InsightsTextTest::class.java.getResourceAsStream("/i18n/$bundle$suffix.properties")) { suffix }
         stream.reader(Charsets.UTF_8).use { load(it) }
     }.stringPropertyNames()
 
     @Test
     fun `every language has exactly the English keys`() {
-        val english = keys("")
-        InsightsText.SUPPORTED.filter { it.language != "en" }.forEach { locale ->
-            assertEquals(english, keys("_${locale.language}"), "insights_${locale.language}.properties")
+        listOf("insights", "links", "notifications").forEach { bundle ->
+            val english = keys(bundle, "")
+            AppText.SUPPORTED.filter { it.language != "en" }.forEach { locale ->
+                assertEquals(english, keys(bundle, "_${locale.language}"), "${bundle}_${locale.language}.properties")
+            }
         }
     }
 

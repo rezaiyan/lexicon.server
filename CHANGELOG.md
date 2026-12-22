@@ -13,7 +13,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Share a tag as a link: a snapshot of its words behind an unguessable address, a public page in nine
   languages, and an endpoint the app reads before adding the list
 - Invite a friend: both get AI credits after the friend's first review. Off until `INVITE_CREDITS` is set
+- Pushes and daily insights in the language the app runs in, reported with the push token
 - App links: the well-known files let the apps open shared lists, invites and the tabs
+
+### Changed
+- Re-engagement pushes no longer blame the learner for being away or promise a milestone
 
 ### Fixed
 - `STREAK_FORGIVING` and the Android signing keys now reach the container from `.env`

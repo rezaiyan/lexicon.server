@@ -29,7 +29,9 @@ class AiService(
         val topDifficultWord: String?,
         val primaryLanguage: String?,
         val sessionCompletionRate: Float?,
-        val currentStreak: Int
+        val currentStreak: Int,
+        /** ISO code of the language to write in; null for English. */
+        val language: String? = null,
     )
 
     fun extractVocabularyFromImage(
@@ -126,7 +128,7 @@ class AiService(
         else -> null
     }
 
-    fun generateCelebrationInsight(stats: ProgressStatsDto, userName: String?): String {
+    fun generateCelebrationInsight(stats: ProgressStatsDto, userName: String?, language: String? = null): String {
         val prompt = promptTemplates.render(
             Prompt.CELEBRATION_INSIGHT,
             mapOf(
@@ -135,7 +137,7 @@ class AiService(
                 "masteredWords" to stats.level6Count,
             ),
         )
-        return aiClient.complete(prompt, AiOperation.CELEBRATION_INSIGHT)
+        return aiClient.complete(prompt + writeIn(language), AiOperation.CELEBRATION_INSIGHT)
             ?: "Great work today! 🎉 You're building something real."
     }
 
@@ -161,8 +163,11 @@ class AiService(
                 "optionalStats" to optionalStats.joinToString("\n"),
             ),
         )
-        return aiClient.complete(prompt, AiOperation.DAILY_INSIGHT).orFail(AiOperation.DAILY_INSIGHT)
+        return aiClient.complete(prompt + writeIn(ctx.language), AiOperation.DAILY_INSIGHT).orFail(AiOperation.DAILY_INSIGHT)
     }
+
+    private fun writeIn(language: String?): String =
+        language?.let { "\nWrite it in the language with code \"$it\". Keep quoted words as they are." }.orEmpty()
 
     fun generateMilestoneMessage(milestone: MilestoneDetector.MilestoneEvent, userName: String?): String {
         val prompt = promptTemplates.render(

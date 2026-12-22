@@ -68,7 +68,7 @@ class PushNotificationControllerTest {
             deviceId = deviceId
         )
 
-        `when`(handler.registerToken(eqArg(mockUser.requireId()), eqArg(request))).thenReturn(
+        `when`(handler.registerToken(eqArg(mockUser.requireId()), eqArg(request), anyArg())).thenReturn(
             ResponseEntity.ok(ApiResponse(success = true, message = "Push token registered successfully"))
         )
 
@@ -80,7 +80,7 @@ class PushNotificationControllerTest {
             status { isOk() }
         }
 
-        verify(handler).registerToken(eqArg(mockUser.requireId()), anyArg())
+        verify(handler).registerToken(eqArg(mockUser.requireId()), anyArg(), anyArg())
     }
 
     @Test
@@ -108,7 +108,7 @@ class PushNotificationControllerTest {
             platform = Platform.IOS
         )
 
-        `when`(handler.registerToken(eqArg(mockUser.requireId()), eqArg(request))).thenReturn(
+        `when`(handler.registerToken(eqArg(mockUser.requireId()), eqArg(request), anyArg())).thenReturn(
             ResponseEntity.ok(ApiResponse(success = true, message = "Push token registered successfully"))
         )
 
@@ -130,7 +130,7 @@ class PushNotificationControllerTest {
 
         // The real handler catches exceptions internally and returns 400.
         // The mock must simulate this behavior by returning a bad request response.
-        `when`(handler.registerToken(eqArg(mockUser.requireId()), anyArg())).thenReturn(
+        `when`(handler.registerToken(eqArg(mockUser.requireId()), anyArg(), anyArg())).thenReturn(
             ResponseEntity.badRequest().body(ApiResponse(success = false, message = "Operation failed: Database error"))
         )
 

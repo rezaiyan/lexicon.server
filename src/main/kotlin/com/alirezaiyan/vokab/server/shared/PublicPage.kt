@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component
 import org.springframework.web.util.HtmlUtils
 import java.net.URLEncoder
 import java.util.Locale
-import java.util.ResourceBundle
 
 /**
  * The web page behind a link shared from the app, for people who don't have Lexicon yet. Plain HTML
@@ -125,13 +124,11 @@ class PublicPage(private val appProperties: AppProperties) {
 
     private fun localeOf(request: HttpServletRequest): Locale =
         request.locales.asSequence()
-            .firstNotNullOfOrNull { wanted -> SUPPORTED.find { it.language == wanted.language } }
+            .firstNotNullOfOrNull { wanted -> AppText.SUPPORTED.find { it.language == wanted.language } }
             ?: Locale.ENGLISH
 
-    private fun text(locale: Locale, key: String, arg: Int? = null): String {
-        val pattern = ResourceBundle.getBundle("i18n/links", locale, bundleControl).getString(key)
-        return if (arg == null) pattern else pattern.replace("{0}", arg.toString())
-    }
+    private fun text(locale: Locale, key: String, arg: Int? = null): String =
+        if (arg == null) AppText.get("links", locale, key) else AppText.get("links", locale, key, arg)
 
     private companion object {
         const val APP_STORE_ID = "6753774009"
@@ -139,11 +136,6 @@ class PublicPage(private val appProperties: AppProperties) {
         const val SITE = "https://alirezaiyan.com/lexicon"
         const val CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-
-        val SUPPORTED: List<Locale> =
-            listOf("en", "de", "es", "fa", "fr", "ja", "ko", "pl", "zh").map(Locale::forLanguageTag)
-        val bundleControl: ResourceBundle.Control =
-            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
 
         fun escape(value: String): String = HtmlUtils.htmlEscape(value, Charsets.UTF_8.name())
         fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)

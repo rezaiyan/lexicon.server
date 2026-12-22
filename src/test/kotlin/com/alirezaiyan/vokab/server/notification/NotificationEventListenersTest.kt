@@ -21,7 +21,8 @@ class NotificationEventListenersTest {
     fun setUp() {
         engagementService = mockk()
         pushNotificationService = mockk()
-        listeners = NotificationEventListeners(engagementService, pushNotificationService)
+        val pushLanguage = mockk<PushLanguage> { every { textsFor(any()) } returns PushTexts.ENGLISH }
+        listeners = NotificationEventListeners(engagementService, pushNotificationService, pushLanguage)
     }
 
     @Test

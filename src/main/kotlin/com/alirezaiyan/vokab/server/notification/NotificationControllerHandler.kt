@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.shared.ApiResponse
+import com.alirezaiyan.vokab.server.shared.AppText
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
 
@@ -12,13 +13,18 @@ class NotificationControllerHandler(
     private val selfPushGuard: SelfPushGuard = SelfPushGuard(),
 ) {
     
-    fun registerToken(userId: Long, request: RegisterPushTokenRequest): ResponseEntity<ApiResponse<Unit>> {
+    fun registerToken(
+        userId: Long,
+        request: RegisterPushTokenRequest,
+        acceptLanguage: String? = null,
+    ): ResponseEntity<ApiResponse<Unit>> {
         return execute<Unit> {
             pushTokenService.registerToken(
                 userId = userId,
                 token = request.token,
                 platform = request.platform,
-                deviceId = request.deviceId
+                deviceId = request.deviceId,
+                language = AppText.localeOf(acceptLanguage)?.language,
             )
             ApiResponse(success = true, message = "Push token registered successfully")
         }

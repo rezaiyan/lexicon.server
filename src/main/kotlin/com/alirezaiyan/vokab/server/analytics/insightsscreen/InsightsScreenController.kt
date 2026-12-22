@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.analytics.insightsscreen
 
 import com.alirezaiyan.vokab.server.shared.ApiResponse
+import com.alirezaiyan.vokab.server.shared.AppText
 import com.alirezaiyan.vokab.server.shared.AuthUser
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
@@ -32,8 +33,4 @@ internal fun parseZone(tz: String?): ZoneId =
     tz?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneOffset.UTC
 
 /** The best supported language in an Accept-Language header; English when absent (apps before 2026-12) or unsupported. */
-internal fun parseLocale(acceptLanguage: String?): Locale =
-    acceptLanguage
-        ?.let { runCatching { Locale.LanguageRange.parse(it) }.getOrNull() }
-        ?.let { Locale.lookup(it, InsightsText.SUPPORTED) }
-        ?: Locale.ENGLISH
+internal fun parseLocale(acceptLanguage: String?): Locale = AppText.localeOf(acceptLanguage) ?: Locale.ENGLISH

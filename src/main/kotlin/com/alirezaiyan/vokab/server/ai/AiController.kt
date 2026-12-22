@@ -180,6 +180,7 @@ class AiController(
                 interests = request.interests,
                 targetLanguageCode = request.targetLanguageCode,
                 preferences = preferences,
+                count = request.count,
             )
         }
         return ResponseEntity.ok(ApiResponse(success = true, data = response))

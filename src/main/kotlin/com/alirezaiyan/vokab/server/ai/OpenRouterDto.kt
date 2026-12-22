@@ -3,6 +3,8 @@ package com.alirezaiyan.vokab.server.ai
 import com.alirezaiyan.vokab.server.ai.instructions.UserInstruction
 import com.alirezaiyan.vokab.server.study.ProgressStatsDto
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import jakarta.validation.constraints.NotNull
@@ -113,7 +115,15 @@ data class SuggestVocabularyRequest(
     /** The learner's own words; screened by the instruction guard and charged as guided suggestions. */
     @field:Size(max = UserInstruction.MAX_LENGTH)
     override val instructions: String? = null,
+
+    /** How many words the client asks for; a number in [instructions] wins. Older clients omit it. */
+    @field:Min(1)
+    @field:Max(MAX_SUGGESTION_COUNT)
+    val count: Int? = null,
 ) : GuidedAiRequest
+
+/** Above any configured `app.vocabulary.suggestion-count`, which is the real limit. */
+const val MAX_SUGGESTION_COUNT = 100L
 
 /**
  * Public onboarding preferences payload.

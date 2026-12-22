@@ -47,6 +47,7 @@ class VocabularySuggestionService(
         interests: List<String> = emptyList(),
         targetLanguageCode: String? = null,
         preferences: LearnerPreferences = LearnerPreferences(),
+        count: Int? = null,
     ): SuggestVocabularyResponse {
         val target = targetLanguage.asPromptLabel()
         return suggest(
@@ -56,6 +57,7 @@ class VocabularySuggestionService(
             interests = interests.toPromptLabels(),
             existingKeys = wordService.getExistingTermKeys(userId, targetLanguageCode?.trim() ?: target),
             preferences = preferences,
+            count = count,
         )
     }
 
@@ -66,10 +68,11 @@ class VocabularySuggestionService(
         interests: List<String>,
         existingKeys: Set<String>,
         preferences: LearnerPreferences = LearnerPreferences(),
+        count: Int? = null,
     ): SuggestVocabularyResponse {
-        // The learner's own number wins over the default, up to the configured maximum
+        // The learner's own number wins over the client's, up to the configured maximum
         val maxCount = appProperties.vocabulary.suggestionCount
-        val targetCount = preferences.requestedItemCount?.coerceAtMost(maxCount) ?: maxCount
+        val targetCount = (preferences.requestedItemCount ?: count ?: maxCount).coerceAtMost(maxCount)
         val rawItems = aiService.generateVocabularyFromPreferences(
             targetLanguage = targetLanguage,
             currentLevel = currentLevel,

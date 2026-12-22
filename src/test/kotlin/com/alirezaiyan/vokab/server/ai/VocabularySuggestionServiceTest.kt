@@ -64,6 +64,23 @@ class VocabularySuggestionServiceTest {
     }
 
     @Test
+    fun `suggestForUser asks for the client's count unless the learner wrote a number`() {
+        every { wordService.getExistingTermKeys(any(), any()) } returns emptySet()
+        every {
+            aiService.generateVocabularyFromPreferences(any(), any(), any(), any(), any(), any())
+        } returns listOf("a", "b", "c").map(::item)
+        val asked = LearnerPreferences(instruction = ScreenedInstruction(ScreenedIntent("Food"), itemCount = 2))
+
+        val byClient = service.suggestForUser(user.requireId(), "German", "beginner", "English", count = 1)
+        val byLearner = service.suggestForUser(
+            user.requireId(), "German", "beginner", "English", preferences = asked, count = 1,
+        )
+
+        assertEquals(1, byClient.items.size)
+        assertEquals(2, byLearner.items.size)
+    }
+
+    @Test
     fun `suggestForUser caps the learner's number at the configured maximum`() {
         every { wordService.getExistingTermKeys(any(), any()) } returns emptySet()
         every {

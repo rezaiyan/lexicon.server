@@ -4325,6 +4325,12 @@
       },
       "SuggestVocabularyRequest" : {
         "properties" : {
+          "count" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : [ "integer", "null" ]
+          },
           "currentLevel" : {
             "maxLength" : 40,
             "minLength" : 1,

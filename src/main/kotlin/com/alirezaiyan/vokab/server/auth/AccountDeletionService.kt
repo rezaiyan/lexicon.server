@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.auth
 
 import com.alirezaiyan.vokab.server.subscription.RevenueCatClient
+import com.alirezaiyan.vokab.server.user.AvatarService
 import com.alirezaiyan.vokab.server.user.UserDataPurger
 import com.alirezaiyan.vokab.server.user.UserRepository
 import com.google.firebase.auth.FirebaseAuth
@@ -15,6 +16,7 @@ private val logger = KotlinLogging.logger {}
 class AccountDeletionService(
     private val userRepository: UserRepository,
     private val userDataPurger: UserDataPurger,
+    private val avatarService: AvatarService,
     private val revenueCatClient: RevenueCatClient,
     private val appleTokenClient: AppleTokenClient,
     private val deviceDataWipe: DeviceDataWipe,
@@ -72,6 +74,10 @@ class AccountDeletionService(
 
         val purged = userDataPurger.purge(userId)
         logger.info { "Purged data for userId=$userId: ${purged.filterValues { it > 0 }}" }
+
+        // Photos are files served publicly, not rows, so the purge above does not reach them.
+        runCatching { avatarService.deleteAvatarFiles(userId) }
+            .onFailure { logger.warn(it) { "Failed to delete profile photo files for userId=$userId" } }
 
         // The audit log has no FK to users, so this record survives the deletion.
         auditLogService.logAccountDeletion(userId, user.email, null)

@@ -22,6 +22,7 @@ import java.util.Optional
 import com.alirezaiyan.vokab.server.admin.AppConfigService
 import com.alirezaiyan.vokab.server.user.GeoLocationService
 import com.alirezaiyan.vokab.server.subscription.RevenueCatClient
+import com.alirezaiyan.vokab.server.user.AvatarService
 import com.alirezaiyan.vokab.server.user.UserDataPurger
 
 /** Mocks and real collaborators shared by the auth service tests. */
@@ -37,6 +38,7 @@ abstract class AuthServiceTestFixture {
     protected lateinit var appleTokenClient: AppleTokenClient
     protected lateinit var userPlatformRepository: UserPlatformRepository
     protected lateinit var userDataPurger: UserDataPurger
+    protected lateinit var avatarService: AvatarService
     protected lateinit var pushNotificationService: PushNotificationService
     protected lateinit var appProperties: AppProperties
     protected lateinit var auditLogService: AuditLogService
@@ -62,6 +64,7 @@ abstract class AuthServiceTestFixture {
         appleTokenClient = mockk(relaxed = true)
         userPlatformRepository = mockk(relaxed = true)
         userDataPurger = mockk()
+        avatarService = mockk(relaxed = true)
         pushNotificationService = mockk()
         auditLogService = mockk(relaxed = true)
         appConfigService = mockk()
@@ -87,6 +90,7 @@ abstract class AuthServiceTestFixture {
         accountDeletionService = AccountDeletionService(
             userRepository = userRepository,
             userDataPurger = userDataPurger,
+            avatarService = avatarService,
             revenueCatClient = revenueCatClient,
             appleTokenClient = appleTokenClient,
             deviceDataWipe = DeviceDataWipe(pushNotificationService),

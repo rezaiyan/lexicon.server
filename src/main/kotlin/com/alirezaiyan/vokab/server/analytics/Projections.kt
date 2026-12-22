@@ -95,3 +95,9 @@ interface ReviewFactProjection {
     val newLevel: Int
     val reviewedAt: Long
 }
+
+interface BeatenWordProjection {
+    val wordText: String
+    val wordTranslation: String
+    val misses: Long
+}

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.time.LocalDate
 
 /** TEST_NOW is Wednesday 2026-06-17: this week is Mon 06-15 – Sun 06-21, last week Mon 06-08 – Sun 06-14. */
 class WeeklyReportServiceTest {
@@ -29,6 +30,8 @@ class WeeklyReportServiceTest {
             sessions.filter { it.startedAt in secondArg<Long>()..thirdArg<Long>() }
         }
         every { reviewEventRepository.countWordsMasteredInRange(user, any(), any()) } returns 3
+        every { reviewEventRepository.findWordsMasteredInRange(user, any(), any(), any()) } returns listOf("Brot", "Zug")
+        every { reviewEventRepository.findBeatenWords(user, any(), any(), any()) } returns emptyList()
     }
 
     @Test
@@ -48,9 +51,17 @@ class WeeklyReportServiceTest {
         assertEquals(3, report.wordsMastered)
         assertEquals(3_000, report.totalStudyTimeMs)
         assertEquals(2, report.sessionsCount)
-        assertEquals(BestDayResponse("Tuesday", 20, 50.0), report.bestDay)
+        assertEquals(BestDayResponse("Tuesday", 20, 50.0, date = "2026-06-16"), report.bestDay)
         assertEquals("2026-06-15", report.weekStartDate)
         assertEquals("2026-06-21", report.weekEndDate)
+    }
+
+    @Test
+    fun `the learner's own date picks the week`() {
+        sessions = listOf(session("2026-06-14T09:00:00Z", cards = 15, correct = 15, durationMs = 500))
+
+        assertEquals("2026-06-08", service.getWeeklyReport(1L, LocalDate.parse("2026-06-14")).weekStartDate)
+        assertEquals("2026-06-15", service.getWeeklyReport(1L, LocalDate.parse("2020-01-01")).weekStartDate)
     }
 
     @Test

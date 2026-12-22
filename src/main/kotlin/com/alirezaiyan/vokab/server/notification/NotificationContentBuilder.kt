@@ -53,6 +53,13 @@ private fun biteBody(bite: DueBite?): String = when {
     else -> "A short round, then you're done for now."
 }
 
+/** Longer entries (phrases, sentences) would be cut off in a notification title. */
+private const val MAX_TITLE_WORD = 30
+
+/** The push itself is a moment of recall: the word the review opens with. Null without a short enough word. */
+private fun wordTitle(bite: DueBite?): String? =
+    bite?.firstWord?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TITLE_WORD }?.let { "Do you remember “$it”?" }
+
 private fun biteLink(bite: DueBite?, fallback: String): String =
     bite?.let { "vokab://review/words?ids=${it.wordIds.joinToString(",")}" } ?: fallback
 
@@ -128,9 +135,9 @@ class NotificationContentBuilder(
         }?.let(::languageName) ?: "vocabulary"
         val bite = dueBite(user)
         return NotificationPayload(
-            title = bite?.let { "📚 ${it.wordIds.size} $primaryLang words, about ${it.minutes} min" }
-                ?: "📚 Your $primaryLang words are ready",
-            body = biteBody(bite),
+            title = wordTitle(bite) ?: "📚 Your $primaryLang words are ready",
+            body = bite?.let { "${it.wordIds.size} $primaryLang words, about ${it.minutes} min. ${biteBody(it)}" }
+                ?: biteBody(null),
             data = mapOf(
                 "type" to "due_cards",
                 "due_count" to stats.dueCards.toString(),
@@ -166,6 +173,7 @@ class NotificationContentBuilder(
 
     private fun buildWeeklyPreview(user: User): NotificationPayload {
         val report = learnerSignals.weeklyReport(user.requireId())
+        val known = report.wordsMastered
         val changePercent = report.changePercent ?: 0.0
         val trend = when {
             changePercent > 5  -> "▲ ${changePercent.toInt()}% more than last week"
@@ -174,7 +182,11 @@ class NotificationContentBuilder(
         }
         return NotificationPayload(
             title = "Your week in review 📊",
-            body = "${report.cardsReviewed} cards · ${report.accuracyPercent.toInt()}% accuracy · $trend",
+            body = when (known) {
+                0 -> "${report.cardsReviewed} cards · ${report.accuracyPercent.toInt()}% accuracy · $trend"
+                1 -> "One more word you know for good. See your week."
+                else -> "$known more words you know for good. See your week."
+            },
             data = mapOf(
                 "type" to "weekly_preview",
                 "deep_link" to "vokab://stats/weekly"
@@ -224,7 +236,7 @@ class NotificationContentBuilder(
             "Time for your daily vocabulary review. Keep the streak going!"
         }
         return NotificationPayload(
-            title = "📚 Time to review!",
+            title = wordTitle(bite) ?: "📚 Time to review!",
             body = body,
             data = mapOf(
                 "type" to "review_reminder",

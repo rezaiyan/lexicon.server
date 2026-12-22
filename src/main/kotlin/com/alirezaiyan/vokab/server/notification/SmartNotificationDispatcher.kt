@@ -45,7 +45,7 @@ class SmartNotificationDispatcher(
     }
 
     /**
-     * Evening streak saver: one push to streak holders who haven't studied yet today, sent at
+     * Evening streak saver: one push to streak holders whose streak ends with today, sent at
      * the latest daytime hour for them that still leaves time before the streak day ends.
      * Runs alongside [dispatchForCurrentHour] and doesn't count against its one-a-day limit:
      * for a user with a streak at stake this is the push most worth getting.
@@ -63,7 +63,7 @@ class SmartNotificationDispatcher(
             runCatching {
                 val alreadyWarned = schedule.lastSentDate == today &&
                     schedule.lastSentType == NotificationType.STREAK_RISK.name
-                if (alreadyWarned || notificationTypeSelector.studiedToday(schedule.user)) return@runCatching
+                if (alreadyWarned || !notificationTypeSelector.streakEndsTonight(schedule.user)) return@runCatching
                 sendAndRecord(schedule, NotificationType.STREAK_RISK, contentHint = null)
             }.onFailure { logger.error(it) { "Streak saver failed for user=${schedule.user.id}" } }
         }

@@ -1982,6 +1982,22 @@
         "required" : [ "updatedCount" ],
         "type" : "object"
       },
+      "BeatenWordResponse" : {
+        "properties" : {
+          "misses" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "wordText" : {
+            "type" : "string"
+          },
+          "wordTranslation" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "misses", "wordText", "wordTranslation" ],
+        "type" : "object"
+      },
       "BestDayResponse" : {
         "properties" : {
           "accuracyPercent" : {
@@ -1991,6 +2007,9 @@
           "cardsReviewed" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "date" : {
+            "type" : [ "string", "null" ]
           },
           "dayName" : {
             "type" : "string"
@@ -4136,6 +4155,9 @@
             "format" : "int32",
             "type" : [ "integer", "null" ]
           },
+          "reminderTimeChosen" : {
+            "type" : [ "boolean", "null" ]
+          },
           "reviewRemindersEnabled" : {
             "type" : "boolean"
           },
@@ -4211,12 +4233,19 @@
       },
       "StreakResponse" : {
         "properties" : {
+          "coveredDays" : {
+            "items" : {
+              "format" : "date",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "currentStreak" : {
             "format" : "int32",
             "type" : "integer"
           }
         },
-        "required" : [ "currentStreak" ],
+        "required" : [ "coveredDays", "currentStreak" ],
         "type" : "object"
       },
       "StudyInsightsResponse" : {
@@ -5369,6 +5398,19 @@
             "format" : "double",
             "type" : [ "number", "null" ]
           },
+          "hardestWordBeaten" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/BeatenWordResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "knownWords" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "previousWeekCardsReviewed" : {
             "format" : "int32",
             "type" : "integer"
@@ -5392,7 +5434,7 @@
             "type" : "integer"
           }
         },
-        "required" : [ "accuracyPercent", "cardsReviewed", "previousWeekCardsReviewed", "sessionsCount", "totalStudyTimeMs", "weekEndDate", "weekStartDate", "wordsMastered" ],
+        "required" : [ "accuracyPercent", "cardsReviewed", "knownWords", "previousWeekCardsReviewed", "sessionsCount", "totalStudyTimeMs", "weekEndDate", "weekStartDate", "wordsMastered" ],
         "type" : "object"
       },
       "WordAccuracyDto" : {
@@ -7092,6 +7134,15 @@
     "/api/v1/analytics/weekly-report" : {
       "get" : {
         "operationId" : "getWeeklyReport",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "day",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {

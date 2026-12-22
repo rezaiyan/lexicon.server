@@ -23,6 +23,12 @@ data class AppProperties(
     var aiInstructions: AiInstructionsConfig = AiInstructionsConfig(),
     var mcp: McpConfig = McpConfig(),
     var passkey: PasskeyConfig = PasskeyConfig(),
+    var streak: StreakConfig = StreakConfig(),
+)
+
+data class StreakConfig(
+    /** One missed day in seven doesn't end a streak. Off = every missed day does. */
+    var forgiving: Boolean = true,
 )
 
 /** Passkey (WebAuthn) relying party. Changing [rpId] orphans every passkey already created. */

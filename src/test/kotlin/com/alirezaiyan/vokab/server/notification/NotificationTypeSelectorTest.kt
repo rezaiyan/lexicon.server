@@ -19,6 +19,7 @@ import java.time.ZoneOffset
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
 import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.study.UserProgressService
+import com.alirezaiyan.vokab.server.study.StreakService
 
 class NotificationTypeSelectorTest {
 
@@ -27,6 +28,7 @@ class NotificationTypeSelectorTest {
     private lateinit var learnerSignals: LearnerSignals
     private lateinit var milestoneDetector: MilestoneDetector
     private lateinit var practiceNudgePolicy: PracticeNudgePolicy
+    private val streakService: StreakService = mockk()
 
     private lateinit var notificationTypeSelector: NotificationTypeSelector
 
@@ -37,6 +39,7 @@ class NotificationTypeSelectorTest {
         learnerSignals = mockk()
         milestoneDetector = mockk()
         practiceNudgePolicy = mockk()
+        every { streakService.endsTonight(any()) } returns true
         // Default: no practice nudge due; tests about nudges override this
         every { practiceNudgePolicy.pick(any(), any(), any()) } returns null
         // Default: not studied today; tests about active users override this
@@ -47,6 +50,7 @@ class NotificationTypeSelectorTest {
             learnerSignals,
             milestoneDetector,
             practiceNudgePolicy,
+            streakService,
             clock = fixedClock()
         )
     }
@@ -72,6 +76,19 @@ class NotificationTypeSelectorTest {
 
         // Assert
         assertEquals(NotificationTypeSelector.NotificationType.STREAK_RISK, result)
+    }
+
+    @Test
+    fun `selectType says nothing about a streak that would survive tonight`() {
+        val offset = (20 - java.time.LocalTime.ofInstant(TEST_NOW, ZoneOffset.UTC).hour + 24) % 24
+        val user = createUser(currentStreak = 5)
+        every { streakService.endsTonight(user) } returns false
+        every { milestoneDetector.hasPendingMilestone(user) } returns false
+        every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 20)
+
+        val result = notificationTypeSelector.selectType(user, createSchedule(user, timezoneOffsetHrs = offset))
+
+        assertEquals(NotificationTypeSelector.NotificationType.DUE_CARDS, result)
     }
 
     @Test
@@ -232,14 +249,15 @@ class NotificationTypeSelectorTest {
     }
 
     @Test
-    fun `selectType should return WEEKLY_PREVIEW on Monday when user has activity`() {
-        // This test only fires reliably when the test runs on a Monday.
-        // We verify the code path works by checking the happy-path conditions; if not Monday
-        // the test degrades gracefully to the fallback NONE path which is also verified.
+    fun `selectType should return WEEKLY_PREVIEW on Sunday when user has activity`() {
         val user = createUser(currentStreak = 0)
-        val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = -4)
-        val today = TEST_TODAY
-        val weeklyReport = WeeklyReportResponse(
+        val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = 0)
+        val sunday = NotificationTypeSelector(
+            dailyActivityRepository, userProgressService, learnerSignals, milestoneDetector, practiceNudgePolicy,
+            streakService, clock = fixedClock(java.time.Instant.parse("2026-06-21T12:00:00Z")),
+        )
+        every { milestoneDetector.hasPendingMilestone(user) } returns false
+        every { learnerSignals.weeklyReport(user.requireId()) } returns WeeklyReportResponse(
             cardsReviewed = 50,
             previousWeekCardsReviewed = 30,
             changePercent = 66.0,
@@ -248,23 +266,11 @@ class NotificationTypeSelectorTest {
             totalStudyTimeMs = 120_000L,
             sessionsCount = 3,
             bestDay = null,
-            weekStartDate = today.minusDays(6).toString(),
-            weekEndDate = today.toString()
+            weekStartDate = "2026-06-15",
+            weekEndDate = "2026-06-21",
         )
-        every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
-        every { learnerSignals.weeklyReport(user.requireId()) } returns weeklyReport
-        every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
-        every { learnerSignals.topDifficultWord(user.requireId()) } returns null
 
-        // Act
-        val result = notificationTypeSelector.selectType(user, schedule)
-
-        // Assert — on Monday with activity this is WEEKLY_PREVIEW; on other days it falls through to DAILY_INSIGHT
-        val isMonday = today.dayOfWeek == java.time.DayOfWeek.MONDAY
-        val expected = if (isMonday) NotificationTypeSelector.NotificationType.WEEKLY_PREVIEW
-                       else NotificationTypeSelector.NotificationType.DAILY_INSIGHT
-        assertEquals(expected, result)
+        assertEquals(NotificationTypeSelector.NotificationType.WEEKLY_PREVIEW, sunday.selectType(user, schedule))
     }
 
     @Test

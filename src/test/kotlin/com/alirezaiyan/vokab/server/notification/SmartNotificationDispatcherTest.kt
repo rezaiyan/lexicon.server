@@ -38,6 +38,7 @@ class SmartNotificationDispatcherTest {
     @BeforeEach
     fun setUp() {
         every { notificationTypeSelector.studiedToday(any()) } returns false
+        every { notificationTypeSelector.streakEndsTonight(any()) } returns true
         every { comebackRescueService.sendablePlan(any()) } returns null
         justRun { comebackRescueService.markSent(any(), any()) }
         dispatcher = dispatcherAt(TEST_NOW)
@@ -383,12 +384,12 @@ class SmartNotificationDispatcherTest {
     }
 
     @Test
-    fun `streak saver skips a user who already studied today`() {
+    fun `streak saver skips a user whose streak survives tonight`() {
         val user     = testUser(id = 21L, currentStreak = 6)
         val schedule = testSchedule(user)
 
         every { notificationScheduleRepository.findStreakSaverCandidates(any(), any()) } returns listOf(schedule)
-        every { notificationTypeSelector.studiedToday(user) } returns true
+        every { notificationTypeSelector.streakEndsTonight(user) } returns false
 
         dispatcherAt(Instant.parse("2026-06-17T20:00:00Z")).dispatchStreakSaversForCurrentHour()
 

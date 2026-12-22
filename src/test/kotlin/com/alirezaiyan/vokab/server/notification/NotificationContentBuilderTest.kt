@@ -197,13 +197,13 @@ class NotificationContentBuilderTest {
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 154)
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "de"
         every { dueWordQueries.dueWords(user.requireId(), any()) } returns
-            (1L..154L).map { DueWordRow(it, level = if (it <= 10) 1 else 4, nextReviewDate = it) }
+            (1L..154L).map { DueWordRow(it, level = if (it <= 10) 1 else 4, nextReviewDate = it, text = "Wort$it") }
 
         val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
 
         assertEquals(NotificationType.DUE_CARDS, result.type)
-        assertEquals("📚 8 German words, about 3 min", result.title)
-        assertEquals("Most of them you already know. Quick win?", result.body)
+        assertEquals("Do you remember “Wort11”?", result.title)
+        assertEquals("8 German words, about 3 min. Most of them you already know. Quick win?", result.body)
         assertFalse(result.title.contains("154") || result.body.contains("154"))
         assertEquals("vokab://review/words?ids=11,12,1,2,13,14,15,16", result.data["deep_link"])
         assertEquals("154", result.data["due_count"])
@@ -316,6 +316,16 @@ class NotificationContentBuilderTest {
         assertTrue(result.body.contains("▲ 10% more"))
         assertTrue(result.body.contains("50"))
         assertTrue(result.body.contains("75%"))
+    }
+
+    @Test
+    fun `WEEKLY_PREVIEW leads with the words that became known`() {
+        val user = createUser()
+        every { learnerSignals.weeklyReport(user.requireId()) } returns createWeeklyReport(wordsMastered = 3)
+
+        val body = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW).body
+
+        assertEquals("3 more words you know for good. See your week.", body)
     }
 
     @Test
@@ -477,15 +487,27 @@ class NotificationContentBuilderTest {
     fun `REVIEW_REMINDER offers a short bite and opens exactly those words`() {
         val user = createUser()
         every { dueWordQueries.dueWords(user.requireId(), any()) } returns
-            (1L..15L).map { DueWordRow(it, level = 3, nextReviewDate = it) }
+            (1L..15L).map { DueWordRow(it, level = 3, nextReviewDate = it, text = "Wort$it") }
 
         val result = notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER)
 
         assertEquals(NotificationType.REVIEW_REMINDER, result.type)
-        assertEquals("📚 Time to review!", result.title)
+        assertEquals("Do you remember “Wort1”?", result.title)
         assertEquals("8 words, about 3 min. Most of them you already know. Quick win?", result.body)
         assertEquals("review_reminder", result.data["type"])
         assertEquals("vokab://review/words?ids=1,2,3,4,5,6,7,8", result.data["deep_link"])
+    }
+
+    @Test
+    fun `a phrase too long for a title keeps the plain title`() {
+        val user = createUser()
+        every { dueWordQueries.dueWords(user.requireId(), any()) } returns
+            listOf(DueWordRow(1, level = 3, nextReviewDate = 1, text = "Ich hätte gern einen Tisch am Fenster"))
+
+        assertEquals(
+            "📚 Time to review!",
+            notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER).title,
+        )
     }
 
     @Test
@@ -694,7 +716,7 @@ class NotificationContentBuilderTest {
         previousWeekCardsReviewed: Int = 35,
         changePercent: Double? = 5.0,
         accuracyPercent: Double = 72.0,
-        wordsMastered: Int = 3,
+        wordsMastered: Int = 0,
         totalStudyTimeMs: Long = 120_000L,
         sessionsCount: Int = 5
     ): WeeklyReportResponse = WeeklyReportResponse(

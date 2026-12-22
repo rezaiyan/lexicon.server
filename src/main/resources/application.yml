@@ -196,6 +196,10 @@ app:
   features:
     push-notifications-enabled: ${PUSH_NOTIFICATIONS_ENABLED:true}
 
+  streak:
+    # One missed day in seven does not end a streak
+    forgiving: ${STREAK_FORGIVING:true}
+
   firebase:
     # Service account JSON file for push notifications; FIREBASE_CREDENTIALS_JSON (the JSON itself) wins
     service-account-path: ${FIREBASE_SERVICE_ACCOUNT_PATH:}

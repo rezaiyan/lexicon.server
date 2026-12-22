@@ -1,6 +1,26 @@
 {
   "components" : {
     "schemas" : {
+      "AcceptInviteRequest" : {
+        "properties" : {
+          "code" : {
+            "maxLength" : 16,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code" ],
+        "type" : "object"
+      },
+      "AcceptInviteResponse" : {
+        "properties" : {
+          "accepted" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "accepted" ],
+        "type" : "object"
+      },
       "AccuracyByLevelResponse" : {
         "properties" : {
           "accuracyPercent" : {
@@ -32,6 +52,28 @@
           }
         },
         "required" : [ "body" ],
+        "type" : "object"
+      },
+      "ApiResponseAcceptInviteResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/AcceptInviteResponse"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
         "type" : "object"
       },
       "ApiResponseAppConfigDto" : {
@@ -350,6 +392,28 @@
           "data" : {
             "format" : "int32",
             "type" : [ "integer", "null" ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
+      "ApiResponseInviteOverviewDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/InviteOverviewDto"
+            }, {
+              "type" : "null"
+            } ]
           },
           "message" : {
             "type" : [ "string", "null" ]
@@ -1331,6 +1395,50 @@
           "data" : {
             "oneOf" : [ {
               "$ref" : "#/components/schemas/SettingsDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
+      "ApiResponseShareLinkDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/ShareLinkDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
+      "ApiResponseSharedListDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/SharedListDto"
             }, {
               "type" : "null"
             } ]
@@ -2725,6 +2833,34 @@
           }
         },
         "required" : [ "coach", "generatedAt", "hero", "locked", "sections", "totalReviews" ],
+        "type" : "object"
+      },
+      "InviteOverviewDto" : {
+        "properties" : {
+          "credits" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "joined" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "remaining" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rewarded" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "url" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "credits", "enabled", "joined", "remaining", "rewarded" ],
         "type" : "object"
       },
       "LanguagePair" : {
@@ -4173,6 +4309,52 @@
           }
         },
         "required" : [ "dailyReminderTime", "languageCode", "notificationFrequency", "notificationsEnabled", "reviewRemindersEnabled", "themeMode" ],
+        "type" : "object"
+      },
+      "ShareLinkDto" : {
+        "properties" : {
+          "url" : {
+            "type" : "string"
+          },
+          "wordCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "url", "wordCount" ],
+        "type" : "object"
+      },
+      "SharedListDto" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "words" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SharedWordDto"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "name", "words" ],
+        "type" : "object"
+      },
+      "SharedWordDto" : {
+        "properties" : {
+          "originalWord" : {
+            "type" : "string"
+          },
+          "sourceLanguage" : {
+            "type" : "string"
+          },
+          "targetLanguage" : {
+            "type" : "string"
+          },
+          "translation" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "originalWord", "sourceLanguage", "targetLanguage", "translation" ],
         "type" : "object"
       },
       "StartConversationRequest" : {
@@ -7906,6 +8088,52 @@
         "tags" : [ "health-controller" ]
       }
     },
+    "/api/v1/invites" : {
+      "get" : {
+        "operationId" : "overview",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseInviteOverviewDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invite-controller" ]
+      }
+    },
+    "/api/v1/invites/accept" : {
+      "post" : {
+        "operationId" : "accept",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AcceptInviteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAcceptInviteResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invite-controller" ]
+      }
+    },
     "/api/v1/leaderboard" : {
       "get" : {
         "operationId" : "getLeaderboard",
@@ -8270,6 +8498,32 @@
         "tags" : [ "settings-controller" ]
       }
     },
+    "/api/v1/shared-lists/{token}" : {
+      "get" : {
+        "operationId" : "open",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSharedListDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "shared-list-controller" ]
+      }
+    },
     "/api/v1/streak" : {
       "get" : {
         "operationId" : "getStreak",
@@ -8518,6 +8772,77 @@
           }
         },
         "tags" : [ "tag-controller" ]
+      }
+    },
+    "/api/v1/tags/{id}/share" : {
+      "delete" : {
+        "operationId" : "stopSharing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : { },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "shared-list-controller" ]
+      },
+      "get" : {
+        "operationId" : "link",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShareLinkDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "shared-list-controller" ]
+      },
+      "post" : {
+        "operationId" : "share",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseShareLinkDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "shared-list-controller" ]
       }
     },
     "/api/v1/users/feature-access" : {
@@ -9269,6 +9594,58 @@
           }
         },
         "tags" : [ "custom-error-controller" ]
+      }
+    },
+    "/i/{code}" : {
+      "get" : {
+        "operationId" : "page_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "invite-controller" ]
+      }
+    },
+    "/l/{token}" : {
+      "get" : {
+        "operationId" : "page",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "token",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "shared-list-controller" ]
       }
     }
   }

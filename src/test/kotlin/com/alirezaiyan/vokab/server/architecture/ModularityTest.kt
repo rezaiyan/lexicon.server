@@ -31,6 +31,8 @@ class ModularityTest {
         // Reads the access level to size the monthly allowance
         "credits" to setOf("subscription"),
         "email" to setOf(),
+        // Pays both sides in credits after the friend's first review (an analytics event)
+        "invites" to setOf("analytics", "credits", "user"),
         "listening" to setOf("user"),
         // MCP tools are a second front door onto the word and progress services, like the REST
         // controllers; its OAuth sign-in verifies Google ID tokens and finds the existing account

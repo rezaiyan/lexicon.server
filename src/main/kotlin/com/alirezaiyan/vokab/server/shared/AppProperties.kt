@@ -24,7 +24,11 @@ data class AppProperties(
     var mcp: McpConfig = McpConfig(),
     var passkey: PasskeyConfig = PasskeyConfig(),
     var streak: StreakConfig = StreakConfig(),
+    var links: LinksConfig = LinksConfig(),
 )
+
+/** Links shared from the app. [baseUrl] is the web app's address; Caddy routes the public pages here. */
+data class LinksConfig(var baseUrl: String = "https://lexicon.alirezaiyan.com")
 
 data class StreakConfig(
     /** One missed day in seven doesn't end a streak. Off = every missed day does. */

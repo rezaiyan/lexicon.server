@@ -58,6 +58,9 @@ enum class CreditTransactionType {
     ALLOWANCE_ADJUSTED,
     SIGNUP_BONUS,
     ADMIN_GRANT,
+
+    /** Someone joined through an invite: the inviter and the friend each get one. */
+    INVITE_BONUS,
     SPEND,
     REFUND,
 }

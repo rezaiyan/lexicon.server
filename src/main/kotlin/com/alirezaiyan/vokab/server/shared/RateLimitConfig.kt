@@ -19,6 +19,7 @@ private const val IPV6_PREFIX_BYTES = 8
 private val MIN_BUCKET_IDLE: Duration = Duration.ofHours(2)
 
 @Configuration
+@Suppress("TooManyFunctions") // one bucket per kind of call
 class RateLimitConfig(private val appProperties: AppProperties) {
 
     /**
@@ -132,6 +133,10 @@ class RateLimitConfig(private val appProperties: AppProperties) {
         val perMinute = appProperties.rateLimit.refreshPerMinute
         return cache.get("refresh_${ipKey(ipAddress)}") { perMinuteBucket(perMinute) }
     }
+
+    /** Opening shared lists and invites per IP: 60 a minute, roomy enough for a classroom behind one address. */
+    fun getPublicLinkBucket(ipAddress: String): Bucket =
+        cache.get("public_link_${ipKey(ipAddress)}") { perMinuteBucket(60) }
 
     /** Open MCP client registration (IP-based): 10 per hour, so nobody can fill the client table. */
     fun getMcpClientRegistrationBucket(ipAddress: String): Bucket =

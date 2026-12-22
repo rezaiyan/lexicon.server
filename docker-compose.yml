@@ -102,6 +102,14 @@ services:
       # X-Admin-Key for /admin/** and the dashboard at /admin-ui/notifications.
       # Empty disables admin access; dashboard sign-in needs 32+ chars (openssl rand -base64 36)
       APP_SECURITY_ADMINAPIKEY: ${APP_SECURITY_ADMINAPIKEY:-}
+      # One missed day in seven keeps a streak; false = every missed day ends it
+      STREAK_FORGIVING: ${STREAK_FORGIVING:-true}
+      # Invite a friend: AI credits for each of the two after the friend's first review; 0 = off
+      INVITE_CREDITS: ${INVITE_CREDITS:-0}
+      INVITE_MAX_REWARDED: ${INVITE_MAX_REWARDED:-10}
+      # SHA-256 of every Android signing key, comma-separated: passkeys and app links trust these.
+      # The default is the dev debug key; production also needs the Play app signing key.
+      PASSKEY_ANDROID_CERT_FINGERPRINTS: "${PASSKEY_ANDROID_CERT_FINGERPRINTS:-C9:64:0F:6A:68:90:AF:6C:26:49:DC:BB:AB:94:79:23:93:5C:FC:10:8B:DF:03:20:78:04:60:5C:5B:79:49:03}"
       # MCP server for AI apps (docs/mcp.md). Off unless MCP_ENABLED=true in .env.
       # The signing key sits on the jwt_keys volume so connected apps survive redeploys.
       MCP_ENABLED: ${MCP_ENABLED:-false}

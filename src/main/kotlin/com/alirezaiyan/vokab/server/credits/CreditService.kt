@@ -108,9 +108,14 @@ class CreditService(
         )
     }
 
-    /** Support/comp credits; they go to the bonus balance and never expire. */
+    /** Support/comp and invite credits; they go to the bonus balance and never expire. */
     @Transactional
-    fun grantBonus(userId: Long, amount: Int, note: String?): CreditBalance {
+    fun grantBonus(
+        userId: Long,
+        amount: Int,
+        note: String?,
+        type: CreditTransactionType = CreditTransactionType.ADMIN_GRANT,
+    ): CreditBalance {
         require(amount in 1..MAX_GRANT) { "amount must be between 1 and $MAX_GRANT" }
         val wallet = currentWallet(userId)
         // Overflow would wrap negative (and trip the column's >= 0 check); refuse instead
@@ -120,7 +125,7 @@ class CreditService(
             throw IllegalArgumentException("bonus balance would overflow")
         }
         wallet.updatedAt = now()
-        record(userId, CreditTransactionType.ADMIN_GRANT, bonusDelta = amount, note = note?.take(NOTE_MAX))
+        record(userId, type, bonusDelta = amount, note = note?.take(NOTE_MAX))
         logger.info { "Granted $amount bonus credits to userId=$userId" }
         return wallet.toBalance()
     }

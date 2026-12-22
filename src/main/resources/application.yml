@@ -196,6 +196,14 @@ app:
   features:
     push-notifications-enabled: ${PUSH_NOTIFICATIONS_ENABLED:true}
 
+  links:
+    base-url: ${LINKS_BASE_URL:https://lexicon.alirezaiyan.com}
+
+  # Invite a friend: credits each of the two gets after the friend's first review. 0 = feature off.
+  invites:
+    credits: ${INVITE_CREDITS:0}
+    max-rewarded: ${INVITE_MAX_REWARDED:10}
+
   streak:
     # One missed day in seven does not end a streak
     forgiving: ${STREAK_FORGIVING:true}

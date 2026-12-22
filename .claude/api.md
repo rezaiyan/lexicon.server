@@ -232,6 +232,7 @@ Note: earlier docs listed `/suggest-vocabulary` and `/import-vocabulary` here â€
 | GET | `/users/lookup?query=` | One user's devices, settings, schedule and last 30 days (id or email) |
 | POST | `/users/{userId}/clear-suppression` | Reset ignore backoff for a user |
 | POST | `/send` | Manual push (`ManualPushRequest`): `audience` USERS (ids/emails) or ALL, `dryRun`, `respectOptOut`. Logged as type `MANUAL` with open tracking |
+| POST | `/tokens/audit?deactivate=false` | Check all active push tokens with a Firebase dry run (nobody gets a push); `deactivate=true` switches off the dead ones |
 | POST | `/jobs/{job}/run` | Run a scheduled job now: SMART_DISPATCH, STREAK_SAVERS, REVIEW_REMINDERS, REFRESH_SCHEDULES, REFRESH_SEGMENTS |
 
 Dashboard UI: `GET /admin-ui/notifications` (+ `.js`, `.css`) serves a static page under a strict CSP (public shell, no data).

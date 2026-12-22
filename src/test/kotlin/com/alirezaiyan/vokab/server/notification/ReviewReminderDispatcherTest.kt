@@ -25,6 +25,7 @@ class ReviewReminderDispatcherTest {
     private lateinit var userProgressService: UserProgressService
     private lateinit var pushNotificationService: PushNotificationService
 
+    private val notificationEngagementService: NotificationEngagementService = mockk()
     private lateinit var dispatcher: ReviewReminderDispatcher
     private val meterRegistry = SimpleMeterRegistry()
 
@@ -35,6 +36,7 @@ class ReviewReminderDispatcherTest {
         notificationContentBuilder = mockk()
         userProgressService = mockk()
         pushNotificationService = mockk()
+        every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
         // Default: a reminder is warranted — not studied today, cards are due
         every { notificationTypeSelector.studiedToday(any()) } returns false
         every { userProgressService.calculateProgressStats(any()) } returns createProgressStats(dueCards = 8)
@@ -44,9 +46,8 @@ class ReviewReminderDispatcherTest {
             notificationTypeSelector,
             notificationContentBuilder,
             userProgressService,
-            pushNotificationService,
+            PushDelivery(pushNotificationService, notificationEngagementService, fixedClock(), meterRegistry),
             clock = fixedClock(),
-            meterRegistry = meterRegistry,
         )
     }
 
@@ -64,7 +65,8 @@ class ReviewReminderDispatcherTest {
                 userId = 1L,
                 title = payload.title,
                 body = payload.body,
-                data = payload.data
+                data = payload.data + (NOTIFICATION_LOG_ID_KEY to "77"),
+                expiry = any(),
             )
         } returns listOf(NotificationResponse(success = true))
         every { notificationScheduleRepository.save(any()) } returns schedule
@@ -78,8 +80,12 @@ class ReviewReminderDispatcherTest {
                 userId = 1L,
                 title = payload.title,
                 body = payload.body,
-                data = payload.data
+                data = payload.data + (NOTIFICATION_LOG_ID_KEY to "77"),
+                expiry = any(),
             )
+        }
+        verify(exactly = 1) {
+            notificationEngagementService.saveLog(1L, "REVIEW_REMINDER", payload.title, payload.body, payload.data)
         }
         assertEquals(1.0, meterRegistry.counter("notifications.sent", "type", "REVIEW_REMINDER").count())
     }
@@ -92,7 +98,7 @@ class ReviewReminderDispatcherTest {
 
         dispatcher.dispatchForCurrentHour()
 
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -103,7 +109,7 @@ class ReviewReminderDispatcherTest {
 
         dispatcher.dispatchForCurrentHour()
 
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -115,20 +121,19 @@ class ReviewReminderDispatcherTest {
             notificationTypeSelector,
             notificationContentBuilder,
             userProgressService,
-            pushNotificationService,
+            PushDelivery(pushNotificationService, notificationEngagementService, fixedClock(), meterRegistry),
             clock = fixedClock(Instant.parse("2026-06-17T18:05:00Z")),
-            meterRegistry = meterRegistry,
         )
         // Strict mock: only hour 18 is stubbed, any other hour throws
         every { notificationScheduleRepository.findUsersForReviewReminders(18) } returns listOf(schedule)
         every { notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER) } returns createPayload()
-        every { pushNotificationService.sendNotificationToUser(1L, any(), any(), any()) } returns
+        every { pushNotificationService.sendNotificationToUser(1L, any(), any(), any(), any(), any(), any()) } returns
             listOf(NotificationResponse(success = true))
         every { notificationScheduleRepository.save(any()) } returns schedule
 
         dispatcherAt18.dispatchForCurrentHour()
 
-        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(1L, any(), any(), any()) }
+        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(1L, any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -142,7 +147,8 @@ class ReviewReminderDispatcherTest {
         every { notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER) } returns payload
         every {
             pushNotificationService.sendNotificationToUser(
-                userId = 1L, title = any(), body = any(), data = any()
+                userId = 1L, title = any(), body = any(), data = any(),
+                expiry = any(),
             )
         } returns listOf(NotificationResponse(success = true))
         every { notificationScheduleRepository.save(any()) } returns schedule
@@ -166,7 +172,7 @@ class ReviewReminderDispatcherTest {
 
         // Assert
         verify(exactly = 0) { notificationContentBuilder.build(any(), any()) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -188,7 +194,8 @@ class ReviewReminderDispatcherTest {
                 userId = 8L,
                 title = any(),
                 body = any(),
-                data = any()
+                data = any(),
+                expiry = any(),
             )
         } returns listOf(NotificationResponse(success = true))
         every { notificationScheduleRepository.save(any()) } returns schedule2
@@ -202,7 +209,8 @@ class ReviewReminderDispatcherTest {
                 userId = 8L,
                 title = any(),
                 body = any(),
-                data = any()
+                data = any(),
+                expiry = any(),
             )
         }
     }
@@ -223,7 +231,8 @@ class ReviewReminderDispatcherTest {
                     userId = users[i].id!!,
                     title = any(),
                     body = any(),
-                    data = any()
+                    data = any(),
+                    expiry = any(),
                 )
             } returns listOf(NotificationResponse(success = true))
         }
@@ -232,7 +241,7 @@ class ReviewReminderDispatcherTest {
         dispatcher.dispatchForCurrentHour()
 
         // Assert
-        verify(exactly = 3) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 3) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     // ── Factory functions ──────────────────────────────────────────────────────

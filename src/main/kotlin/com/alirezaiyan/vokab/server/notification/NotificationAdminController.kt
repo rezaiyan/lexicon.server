@@ -17,6 +17,7 @@ class NotificationAdminController(
     private val notificationEngagementService: NotificationEngagementService,
     private val notificationAdminService: NotificationAdminService,
     private val manualPushService: ManualPushService,
+    private val pushTokenAudit: PushTokenAudit,
 ) {
     @GetMapping("/stats")
     fun getStats(): ResponseEntity<ApiResponse<NotificationAdminStatsDto>> {
@@ -55,6 +56,11 @@ class NotificationAdminController(
     @PostMapping("/send")
     fun sendManual(@Valid @RequestBody request: ManualPushRequest): ResponseEntity<ApiResponse<ManualPushResultDto>> =
         ResponseEntity.ok(ApiResponse(success = true, data = manualPushService.send(request)))
+
+    /** Checks every active token with FCM (dry run); [deactivate] switches off the dead ones. */
+    @PostMapping("/tokens/audit")
+    fun auditTokens(@RequestParam(defaultValue = "false") deactivate: Boolean): ResponseEntity<ApiResponse<PushTokenAuditDto>> =
+        ResponseEntity.ok(ApiResponse(success = true, data = pushTokenAudit.run(deactivate)))
 
     @PostMapping("/jobs/{job}/run")
     fun runJob(@PathVariable job: NotificationJob): ResponseEntity<ApiResponse<NotificationJobRunDto>> =

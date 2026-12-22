@@ -25,7 +25,6 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPat
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 
 class AiServiceTest {
 
@@ -97,43 +96,26 @@ class AiServiceTest {
     // ── notification copy: fallback on an empty answer ───────────────────────
 
     @Test
-    fun `celebration and streak reminder fall back to fixed copy on an empty answer`() {
-        repeat(2) { expectChat().andRespond(json("""{"choices":[]}""")) }
+    fun `celebration falls back to fixed copy on an empty answer`() {
+        expectChat().andRespond(json("""{"choices":[]}"""))
 
         assertEquals("Great work today! 🎉 You're building something real.", service.generateCelebrationInsight(stats(), null))
-        assertEquals(
-            "You have a 7-day streak! 🔥 Complete your review today to keep it going!",
-            service.generateStreakReminderMessage(7, "Ali"),
-        )
-    }
-
-    @Test
-    fun `streak reminder includes progress stats only when provided`() {
-        expectChat().andExpect(promptContains("Due for review today: 10 cards")).andRespond(answer("Go!"))
-        expectChat().andExpect(content().string(not(containsString("Due for review today")))).andRespond(answer("Go!"))
-
-        assertEquals("Go!", service.generateStreakReminderMessage(7, "Ali", stats()))
-        assertEquals("Go!", service.generateStreakReminderMessage(7, "Ali"))
-        server.verify()
     }
 
     // ── insights: fail on an empty answer ─────────────────────────────────────
 
     @Test
-    fun `daily insight and milestone message return the answer`() {
+    fun `daily insight returns the answer`() {
         expectChat().andExpect(promptContains("Schadenfreude")).andRespond(answer("Nice work on Schadenfreude 🎯"))
-        expectChat().andExpect(promptContains("100 words")).andRespond(answer("Big milestone 🏆"))
 
         assertEquals("Nice work on Schadenfreude 🎯", service.generateDailyInsight(insightContext()))
-        assertEquals("Big milestone 🏆", service.generateMilestoneMessage(milestone(), null))
     }
 
     @Test
-    fun `daily insight and milestone message throw on an empty answer`() {
-        repeat(2) { expectChat().andRespond(json("""{"choices":[]}""")) }
+    fun `daily insight throws on an empty answer`() {
+        expectChat().andRespond(json("""{"choices":[]}"""))
 
         assertThrows<UpstreamServiceException> { service.generateDailyInsight(insightContext()) }
-        assertThrows<UpstreamServiceException> { service.generateMilestoneMessage(milestone(), "Ali") }
     }
 
     // ── translateText ─────────────────────────────────────────────────────────
@@ -401,9 +383,5 @@ class AiServiceTest {
         primaryLanguage = "German",
         sessionCompletionRate = 0.85f,
         currentStreak = 3,
-    )
-
-    private fun milestone() = MilestoneDetector.MilestoneEvent(
-        type = "words", title = "100 words!", description = "100 words", value = 100,
     )
 }

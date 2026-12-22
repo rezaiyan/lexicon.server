@@ -2,12 +2,9 @@ package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.shared.bestEffort
 import com.alirezaiyan.vokab.server.user.requireId
-import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.user.User
-import com.alirezaiyan.vokab.server.user.personName
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType.*
-import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
@@ -16,11 +13,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
 import com.alirezaiyan.vokab.server.ai.DailyInsightService
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
-import com.alirezaiyan.vokab.server.ai.AiService
 import com.alirezaiyan.vokab.server.study.UserProgressService
-
-private val logger = KotlinLogging.logger {}
 
 data class NotificationPayload(
     val title: String,
@@ -58,20 +51,18 @@ private fun biteLink(bite: DueBite?, fallback: String): String =
 
 @Service
 class NotificationContentBuilder(
-    private val aiService: AiService,
     private val userProgressService: UserProgressService,
     private val learnerSignals: LearnerSignals,
     private val dailyInsightService: DailyInsightService,
-    private val milestoneDetector: MilestoneDetector,
     private val dueWordQueries: DueWordQueries,
     private val pushLanguage: PushLanguage,
     private val clock: Clock,
 ) {
-    fun build(user: User, type: NotificationType, contentHint: String? = null): NotificationPayload {
+    /** The push for [type], or null when there is nothing true to say: then nothing is sent. */
+    fun build(user: User, type: NotificationType, contentHint: String? = null): NotificationPayload? {
         val texts = pushLanguage.textsFor(user.requireId())
         return when (type) {
             STREAK_RISK        -> buildStreakRisk(user, texts)
-            PROGRESS_MILESTONE -> buildMilestone(user, texts)
             WEEKLY_PREVIEW     -> buildWeeklyPreview(user, texts)
             DUE_CARDS          -> buildDueCards(user, texts)
             COMEBACK_ALERT     -> buildComebackAlert(user, texts)
@@ -87,14 +78,10 @@ class NotificationContentBuilder(
     }
 
     private fun buildStreakRisk(user: User, texts: PushTexts): NotificationPayload {
-        val stats = userProgressService.calculateProgressStats(user.requireId())
         val deadline = streakDeadline(Instant.now(clock), texts)
-        val body = aiCopyOr(texts["streak.body", user.currentStreak, deadline], texts) {
-            aiService.generateStreakReminderMessage(user.currentStreak, user.personName, stats)
-        }
         return NotificationPayload(
             title = texts["streak.title", user.currentStreak, deadline],
-            body = body,
+            body = texts["streak.body", user.currentStreak, deadline],
             data = mapOf(
                 "type" to "streak_risk",
                 "current_streak" to user.currentStreak.toString(),
@@ -158,8 +145,8 @@ class NotificationContentBuilder(
             DueBite.pick(dueWordQueries.dueWords(user.requireId(), clock.millis()))
         }
 
-    private fun buildComebackAlert(user: User, texts: PushTexts): NotificationPayload {
-        val word = learnerSignals.topDifficultWord(user.requireId()) ?: return buildFallbackInsight(texts)
+    private fun buildComebackAlert(user: User, texts: PushTexts): NotificationPayload? {
+        val word = learnerSignals.topDifficultWord(user.requireId()) ?: return null
         return NotificationPayload(
             title = texts["rematch.title", word.wordText],
             body = texts["rematch.body"],
@@ -197,27 +184,8 @@ class NotificationContentBuilder(
         )
     }
 
-    private fun buildMilestone(user: User, texts: PushTexts): NotificationPayload {
-        val milestone = milestoneDetector.getPendingMilestone(user)
-            ?: return buildFallbackInsight(texts)
-        val body = aiCopyOr(texts["milestone.${milestone.type}.body"], texts) {
-            aiService.generateMilestoneMessage(milestone, user.personName)
-        }
-        return NotificationPayload(
-            title = texts["milestone.${milestone.type}.title", milestone.value],
-            body = body,
-            data = mapOf(
-                "type" to "milestone",
-                "milestone_type" to milestone.type,
-                "deep_link" to "vokab://stats/progress"
-            ),
-            type = PROGRESS_MILESTONE
-        )
-    }
-
-    private fun buildDailyInsight(user: User, texts: PushTexts): NotificationPayload {
-        val insight = dailyInsightService.generateDailyInsightForUser(user)
-            ?: return buildFallbackInsight(texts)
+    private fun buildDailyInsight(user: User, texts: PushTexts): NotificationPayload? {
+        val insight = dailyInsightService.generateDailyInsightForUser(user) ?: return null
         return NotificationPayload(
             title = texts["insight.title"],
             body = insight.insightText,
@@ -277,25 +245,4 @@ class NotificationContentBuilder(
             type = MOTIVATION
         )
     }
-
-    private fun buildFallbackInsight(texts: PushTexts): NotificationPayload {
-        return NotificationPayload(
-            title = texts["fallback.title"],
-            body = texts["fallback.body"],
-            data = mapOf("type" to "daily_insight", "deep_link" to "vokab://insights"),
-            type = DAILY_INSIGHT
-        )
-    }
-
-    /**
-     * AI-written copy, or [fallback] when the AI is unavailable: the notification still goes out.
-     * The prompts are written and tested for English only, so other languages get the fallback.
-     */
-    private inline fun aiCopyOr(fallback: String, texts: PushTexts, generate: () -> String): String =
-        try {
-            if (texts.isEnglish) generate() else fallback
-        } catch (e: UpstreamServiceException) {
-            logger.warn { "AI notification copy unavailable, using fallback: ${e.message}" }
-            fallback
-        }
 }

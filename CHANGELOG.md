@@ -15,11 +15,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Invite a friend: both get AI credits after the friend's first review. Off until `INVITE_CREDITS` is set
 - Pushes and daily insights in the language the app runs in, reported with the push token
 - App links: the well-known files let the apps open shared lists, invites and the tabs
+- Weekly numbers for every push type (sent, opened, studied within 24 hours) in the Monday Telegram digest
+- `POST /admin/notifications/tokens/audit` checks all active push tokens with a Firebase dry run, and
+  switches off those of uninstalled apps with `deactivate=true`
 
 ### Changed
 - Re-engagement pushes no longer blame the learner for being away or promise a milestone
+- Learning pushes expire (6 hours, a streak push at the end of the streak day) and replace the previous one
+  on the phone instead of piling up
+- With nothing true to say, no push goes out: the milestone push and the generic insight are gone, and the
+  streak push uses its fixed text in every language
 
 ### Fixed
+- Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered
+- Review reminders are logged, so their taps count
 - `STREAK_FORGIVING` and the Android signing keys now reach the container from `.env`
 
 ---

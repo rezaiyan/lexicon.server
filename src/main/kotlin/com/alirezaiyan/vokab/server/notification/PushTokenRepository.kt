@@ -8,11 +8,20 @@ import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
 import java.util.*
 
+interface ActiveToken {
+    val token: String
+    val userId: Long
+    val platform: String
+}
+
 @Repository
 interface PushTokenRepository : JpaRepository<PushToken, Long> {
     fun findByToken(token: String): Optional<PushToken>
     fun findByUserAndActiveTrue(user: User): List<PushToken>
     fun findByUser(user: User): List<PushToken>
+
+    @Query("SELECT p.token AS token, p.user.id AS userId, CAST(p.platform AS string) AS platform FROM PushToken p WHERE p.active = true")
+    fun findActiveTokens(): List<ActiveToken>
 
     /**
      * First half of an upsert keyed on the unique `token`; always follow with [reassignToken].

@@ -2,7 +2,6 @@ package com.alirezaiyan.vokab.server.ai
 
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.shared.UserFacingException
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.study.ProgressStatsDto
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
@@ -168,40 +167,6 @@ class AiService(
 
     private fun writeIn(language: String?): String =
         language?.let { "\nWrite it in the language with code \"$it\". Keep quoted words as they are." }.orEmpty()
-
-    fun generateMilestoneMessage(milestone: MilestoneDetector.MilestoneEvent, userName: String?): String {
-        val prompt = promptTemplates.render(
-            Prompt.MILESTONE_MESSAGE,
-            mapOf("userName" to (userName ?: "A learner"), "milestone" to milestone.description),
-        )
-        return aiClient.complete(prompt, AiOperation.MILESTONE_MESSAGE).orFail(AiOperation.MILESTONE_MESSAGE)
-    }
-
-    fun generateStreakReminderMessage(
-        currentStreak: Int,
-        userName: String?,
-        progressStats: ProgressStatsDto? = null
-    ): String {
-        val progressLines = progressStats?.let {
-            "- Total vocabulary: ${it.totalWords} words\n" +
-                "- Due for review today: ${it.dueCards} cards\n" +
-                "- Words mastered: ${it.level5Count + it.level6Count} words"
-        }.orEmpty()
-        val dueCardsRequirement = progressStats?.dueCards?.takeIf { it > 0 }
-            ?.let { "7. Optionally mention they have $it cards waiting for review" }
-            .orEmpty()
-        val prompt = promptTemplates.render(
-            Prompt.STREAK_REMINDER,
-            mapOf(
-                "userName" to (userName ?: "a learner"),
-                "currentStreak" to currentStreak,
-                "progressLines" to progressLines,
-                "dueCardsRequirement" to dueCardsRequirement,
-            ),
-        )
-        return aiClient.complete(prompt, AiOperation.STREAK_REMINDER)
-            ?: "You have a $currentStreak-day streak! 🔥 Complete your review today to keep it going!"
-    }
 
     fun translateText(text: String, targetLanguage: String): String {
         val prompt = promptTemplates.render(

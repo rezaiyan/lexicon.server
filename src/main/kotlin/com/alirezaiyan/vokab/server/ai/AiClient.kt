@@ -27,6 +27,7 @@ enum class AiOperation(
     CELEBRATION_INSIGHT("celebration insight"),
     STREAK_RESET_WARNING("streak reset warning"),
     DAILY_INSIGHT("daily insight"),
+    /** No longer called, but `ai_usage` rows still name them. */
     MILESTONE_MESSAGE("milestone message"),
     STREAK_REMINDER("streak reminder"),
     TRANSLATION("translation"),

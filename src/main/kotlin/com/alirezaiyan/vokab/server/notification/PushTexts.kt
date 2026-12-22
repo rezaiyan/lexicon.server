@@ -7,8 +7,6 @@ import java.util.Locale
 
 /** Push copy in one language. */
 class PushTexts(val locale: Locale) {
-    val isEnglish: Boolean get() = locale.language == Locale.ENGLISH.language
-
     operator fun get(key: String, vararg args: Any): String = AppText.get("notifications", locale, key, *args)
 
     /** `[key].one` or `[key].other` by [count], which becomes `{0}`; [args] follow. */

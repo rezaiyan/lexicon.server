@@ -39,7 +39,7 @@ class ModularityTest {
         "mcp" to setOf("analytics", "auth", "user", "words"),
         "notification" to setOf("ai", "analytics", "study", "subscription", "user"),
         "shared" to setOf(),
-        "study" to setOf("notification", "user", "words"),
+        "study" to setOf("user", "words"),
         "subscription" to setOf("user"),
         // Pushes support replies to the user; reads the user's display name and email for the admin label
         "support" to setOf("notification", "user"),

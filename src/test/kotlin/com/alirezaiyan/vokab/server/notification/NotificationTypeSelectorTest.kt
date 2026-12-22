@@ -17,7 +17,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.ZoneOffset
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.study.UserProgressService
 import com.alirezaiyan.vokab.server.study.StreakService
 
@@ -26,7 +25,6 @@ class NotificationTypeSelectorTest {
     private lateinit var dailyActivityRepository: DailyActivityRepository
     private lateinit var userProgressService: UserProgressService
     private lateinit var learnerSignals: LearnerSignals
-    private lateinit var milestoneDetector: MilestoneDetector
     private lateinit var practiceNudgePolicy: PracticeNudgePolicy
     private val streakService: StreakService = mockk()
 
@@ -37,7 +35,6 @@ class NotificationTypeSelectorTest {
         dailyActivityRepository = mockk()
         userProgressService = mockk()
         learnerSignals = mockk()
-        milestoneDetector = mockk()
         practiceNudgePolicy = mockk()
         every { streakService.endsTonight(any()) } returns true
         // Default: no practice nudge due; tests about nudges override this
@@ -48,7 +45,6 @@ class NotificationTypeSelectorTest {
             dailyActivityRepository,
             userProgressService,
             learnerSignals,
-            milestoneDetector,
             practiceNudgePolicy,
             streakService,
             clock = fixedClock()
@@ -67,7 +63,6 @@ class NotificationTypeSelectorTest {
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = offset)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
 
@@ -83,7 +78,6 @@ class NotificationTypeSelectorTest {
         val offset = (20 - java.time.LocalTime.ofInstant(TEST_NOW, ZoneOffset.UTC).hour + 24) % 24
         val user = createUser(currentStreak = 5)
         every { streakService.endsTonight(user) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 20)
 
         val result = notificationTypeSelector.selectType(user, createSchedule(user, timezoneOffsetHrs = offset))
@@ -100,7 +94,6 @@ class NotificationTypeSelectorTest {
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = offset)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { learnerSignals.weeklyReport(user.requireId()) } throws RuntimeException("not monday")
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
@@ -114,29 +107,12 @@ class NotificationTypeSelectorTest {
     }
 
     @Test
-    fun `selectType should return PROGRESS_MILESTONE when pending milestone and reviewed today`() {
+    fun `selectType should return NONE when user reviewed today`() {
         // Arrange
         val user = createUser()
         val schedule = createSchedule(user, consecutiveIgnores = 0)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns true
-        every { milestoneDetector.hasPendingMilestone(user) } returns true
-
-        // Act
-        val result = notificationTypeSelector.selectType(user, schedule)
-
-        // Assert
-        assertEquals(NotificationTypeSelector.NotificationType.PROGRESS_MILESTONE, result)
-    }
-
-    @Test
-    fun `selectType should return NONE when user reviewed today and no milestone`() {
-        // Arrange
-        val user = createUser()
-        val schedule = createSchedule(user, consecutiveIgnores = 0)
-        val today = TEST_TODAY
-        every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns true
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
 
         // Act
         val result = notificationTypeSelector.selectType(user, schedule)
@@ -155,7 +131,6 @@ class NotificationTypeSelectorTest {
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = -4)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { learnerSignals.weeklyReport(user.requireId()) } throws RuntimeException("not monday")
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 5)
 
@@ -173,7 +148,6 @@ class NotificationTypeSelectorTest {
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = -4)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { learnerSignals.weeklyReport(user.requireId()) } throws RuntimeException("not monday")
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns createDifficultWord()
@@ -192,7 +166,6 @@ class NotificationTypeSelectorTest {
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = -4)
         val today = TEST_TODAY
         every { dailyActivityRepository.existsByUserAndActivityDate(user, today) } returns false
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { learnerSignals.weeklyReport(user.requireId()) } throws RuntimeException("not monday")
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
@@ -205,39 +178,10 @@ class NotificationTypeSelectorTest {
     }
 
     @Test
-    fun `selectType should use re-engagement logic when consecutiveIgnores is at least 3`() {
-        // Arrange
-        val user = createUser(currentStreak = 0)
-        val schedule = createSchedule(user, consecutiveIgnores = 3)
-        every { milestoneDetector.hasPendingMilestone(user) } returns true
-
-        // Act
-        val result = notificationTypeSelector.selectType(user, schedule)
-
-        // Assert — re-engagement path: milestone present → PROGRESS_MILESTONE
-        assertEquals(NotificationTypeSelector.NotificationType.PROGRESS_MILESTONE, result)
-    }
-
-    @Test
-    fun `selectReEngagementType should prioritize PROGRESS_MILESTONE`() {
-        // Arrange
-        val user = createUser(currentStreak = 0)
-        val schedule = createSchedule(user, consecutiveIgnores = 5)
-        every { milestoneDetector.hasPendingMilestone(user) } returns true
-
-        // Act
-        val result = notificationTypeSelector.selectType(user, schedule)
-
-        // Assert
-        assertEquals(NotificationTypeSelector.NotificationType.PROGRESS_MILESTONE, result)
-    }
-
-    @Test
-    fun `selectReEngagementType should return DUE_CARDS when milestone not pending and 5 or more due cards`() {
+    fun `selectReEngagementType should return DUE_CARDS when 5 or more due cards`() {
         // Arrange
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, consecutiveIgnores = 4)
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 5)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
 
@@ -253,10 +197,9 @@ class NotificationTypeSelectorTest {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, consecutiveIgnores = 0, timezoneOffsetHrs = 0)
         val sunday = NotificationTypeSelector(
-            dailyActivityRepository, userProgressService, learnerSignals, milestoneDetector, practiceNudgePolicy,
+            dailyActivityRepository, userProgressService, learnerSignals, practiceNudgePolicy,
             streakService, clock = fixedClock(java.time.Instant.parse("2026-06-21T12:00:00Z")),
         )
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { learnerSignals.weeklyReport(user.requireId()) } returns WeeklyReportResponse(
             cardsReviewed = 50,
             previousWeekCardsReviewed = 30,
@@ -278,7 +221,6 @@ class NotificationTypeSelectorTest {
         val user = createUser(currentStreak = 9)
         val schedule = createSchedule(user)
         every { dailyActivityRepository.existsByUserAndActivityDate(user, TEST_TODAY) } returns true
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
 
         val result = notificationTypeSelector.selectType(user, schedule)
 
@@ -290,7 +232,6 @@ class NotificationTypeSelectorTest {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, consecutiveIgnores = 4)
         every { dailyActivityRepository.existsByUserAndActivityDate(user, TEST_TODAY) } returns true
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
 
         val result = notificationTypeSelector.selectType(user, schedule)
 
@@ -301,7 +242,6 @@ class NotificationTypeSelectorTest {
     fun `selectType should return ADD_WORDS when the user has no words yet`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, timezoneOffsetHrs = -4)
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(totalWords = 0)
 
         val result = notificationTypeSelector.selectType(user, schedule)
@@ -313,7 +253,6 @@ class NotificationTypeSelectorTest {
     fun `selectType should not send DAILY_INSIGHT twice in a row`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, timezoneOffsetHrs = -4, lastSentType = "DAILY_INSIGHT")
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
 
@@ -326,7 +265,6 @@ class NotificationTypeSelectorTest {
     fun `selectType should still send DUE_CARDS on consecutive days`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, timezoneOffsetHrs = -4, lastSentType = "DUE_CARDS")
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 12)
 
         val result = notificationTypeSelector.selectType(user, schedule)
@@ -338,7 +276,6 @@ class NotificationTypeSelectorTest {
     fun `selectType should send a practice nudge instead of an insight when nothing is due`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, timezoneOffsetHrs = -4)
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 2)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
         every { practiceNudgePolicy.pick(user, schedule, 20) } returns NotificationTypeSelector.NotificationType.WORD_RUSH
@@ -352,7 +289,6 @@ class NotificationTypeSelectorTest {
     fun `selectType should keep due cards ahead of practice nudges`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, timezoneOffsetHrs = -4)
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 8)
         every { practiceNudgePolicy.pick(any(), any(), any()) } returns NotificationTypeSelector.NotificationType.LISTENING
 
@@ -366,7 +302,6 @@ class NotificationTypeSelectorTest {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user)
         every { dailyActivityRepository.existsByUserAndActivityDate(user, TEST_TODAY) } returns true
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { practiceNudgePolicy.pick(any(), any(), any()) } returns NotificationTypeSelector.NotificationType.WORD_RUSH
 
         val result = notificationTypeSelector.selectType(user, schedule)
@@ -378,7 +313,6 @@ class NotificationTypeSelectorTest {
     fun `re-engagement should offer a practice nudge before a generic insight`() {
         val user = createUser(currentStreak = 0)
         val schedule = createSchedule(user, consecutiveIgnores = 4)
-        every { milestoneDetector.hasPendingMilestone(user) } returns false
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 0)
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
         every { practiceNudgePolicy.pick(user, schedule, 20) } returns NotificationTypeSelector.NotificationType.LISTENING

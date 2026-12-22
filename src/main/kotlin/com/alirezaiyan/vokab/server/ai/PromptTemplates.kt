@@ -11,8 +11,6 @@ enum class Prompt(val resource: String) {
     IMAGE_EXTRACTION_V2("image-extraction.v3"),
     CELEBRATION_INSIGHT("celebration-insight.v1"),
     DAILY_INSIGHT("daily-insight.v1"),
-    MILESTONE_MESSAGE("milestone-message.v1"),
-    STREAK_REMINDER("streak-reminder.v1"),
     TRANSLATE("translate.v1"),
     EXAMPLE_SENTENCE("example-sentence.v1"),
     SUGGEST_VOCABULARY("suggest-vocabulary.v3"),

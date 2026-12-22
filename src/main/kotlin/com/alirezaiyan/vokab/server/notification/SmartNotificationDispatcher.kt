@@ -1,6 +1,5 @@
 package com.alirezaiyan.vokab.server.notification
 
-import io.micrometer.core.instrument.MeterRegistry
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Clock
@@ -8,7 +7,6 @@ import org.springframework.stereotype.Service
 import java.time.LocalDate
 import java.time.LocalTime
 import com.alirezaiyan.vokab.server.user.requireId
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.ai.DailyInsightService
 import com.alirezaiyan.vokab.server.notification.rescue.ComebackRescue
 import com.alirezaiyan.vokab.server.notification.rescue.ComebackRescueService
@@ -16,22 +14,17 @@ import com.alirezaiyan.vokab.server.notification.rescue.RescuePushBuilder
 
 private val logger = KotlinLogging.logger {}
 
-/** Push data key carrying the notification_log id; clients echo it back when the user taps. */
-const val NOTIFICATION_LOG_ID_KEY = "notification_log_id"
-
 @Service
 @Suppress("LongParameterList") // Spring-injected collaborators, one per notification concern
 class SmartNotificationDispatcher(
     private val notificationScheduleRepository: NotificationScheduleRepository,
     private val notificationTypeSelector: NotificationTypeSelector,
     private val notificationContentBuilder: NotificationContentBuilder,
-    private val pushNotificationService: PushNotificationService,
-    private val milestoneDetector: MilestoneDetector,
+    private val pushDelivery: PushDelivery,
     private val notificationEngagementService: NotificationEngagementService,
     private val dailyInsightService: DailyInsightService,
     private val comebackRescueService: ComebackRescueService,
     private val clock: Clock,
-    private val meterRegistry: MeterRegistry,
 ) {
     fun dispatchForCurrentHour() {
         val hour = LocalTime.now(clock).hour
@@ -125,74 +118,23 @@ class SmartNotificationDispatcher(
         contentHint: String?
     ) {
         val payload = notificationContentBuilder.build(schedule.user, type, contentHint)
-        // Only a real milestone push moves the snapshot; the builder may have sent its fallback insight
-        if (deliver(schedule, type, payload) != null && payload.type == NotificationType.PROGRESS_MILESTONE) {
-            milestoneDetector.recordMilestoneSnapshot(schedule.user)
+        if (payload == null) {
+            logger.info { "Nothing to say for type=$type to user=${schedule.user.id}, sending nothing" }
+            return
         }
+        deliver(schedule, payload)
     }
 
     private fun sendRescue(schedule: NotificationSchedule, rescue: ComebackRescue) {
-        val delivery = deliver(schedule, NotificationType.COMEBACK_RESCUE, RescuePushBuilder.build(rescue)) ?: return
+        val delivery = deliver(schedule, RescuePushBuilder.build(rescue)) ?: return
         comebackRescueService.markSent(requireNotNull(rescue.id), delivery.logId)
     }
 
-    private data class Delivery(val logId: Long?)
-
-    /**
-     * Logs, pushes and records [payload] under the requested [type] (what rotation and analytics
-     * track, even when the builder fell back to other content); the delivery when a device got it.
-     */
-    private fun deliver(
-        schedule: NotificationSchedule,
-        type: NotificationType,
-        payload: NotificationPayload,
-    ): Delivery? {
-        val user   = schedule.user
-        val userId = user.requireId()
-
-        // The log is created before the push so its id can ride in the payload and come back
-        // with the tap (POST /notifications/{id}/opened). Without a log we still send — only
-        // open tracking for this one notification is lost.
-        val logId = runCatching {
-            notificationEngagementService.saveLog(
-                userId           = userId,
-                notificationType = type.name,
-                title            = payload.title,
-                body             = payload.body,
-                data             = payload.data,
-            )
-        }.onFailure { e ->
-            logger.error(e) { "Notification log persist failed for user=$userId — sending without open tracking" }
-        }.getOrNull()
-
-        val data = if (logId != null) payload.data + (NOTIFICATION_LOG_ID_KEY to logId.toString()) else payload.data
-        val results = runCatching {
-            pushNotificationService.sendNotificationToUser(
-                userId = userId,
-                title  = payload.title,
-                body   = payload.body,
-                data   = data
-            )
-        }.onFailure { discardLog(logId) }.getOrThrow()
-
-        if (results.none { it.success }) {
-            discardLog(logId)
-            meterRegistry.counter("notifications.failed", "type", type.name).increment()
-            logger.warn { "Push delivery failed for user=$userId, type=$type" }
-            return null
-        }
-
-        notificationEngagementService.recordSend(schedule, type.name, currentLogId = logId)
-        meterRegistry.counter("notifications.sent", "type", type.name).increment()
-        logger.info { "Sent $type (segment=${schedule.engagementSegment}) to user=$userId" }
-        return Delivery(logId)
-    }
-
-    /** A log for an undelivered push would later count as an ignored notification. */
-    private fun discardLog(logId: Long?) {
-        if (logId == null) return
-        runCatching { notificationEngagementService.deleteLog(logId) }
-            .onFailure { e -> logger.error(e) { "Failed to discard notification log=$logId" } }
+    /** Pushes [payload] and records it on the schedule; the delivery when a device got it. */
+    private fun deliver(schedule: NotificationSchedule, payload: NotificationPayload): PushDelivery.Delivery? {
+        val delivery = pushDelivery.send(schedule.user.requireId(), payload) ?: return null
+        notificationEngagementService.recordSend(schedule, payload.type.name, currentLogId = delivery.logId)
+        return delivery
     }
 
     companion object {

@@ -1343,6 +1343,28 @@
         "required" : [ "success" ],
         "type" : "object"
       },
+      "ApiResponsePushTokenAuditDto" : {
+        "properties" : {
+          "code" : {
+            "type" : [ "string", "null" ]
+          },
+          "data" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/PushTokenAuditDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "message" : {
+            "type" : [ "string", "null" ]
+          },
+          "success" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "success" ],
+        "type" : "object"
+      },
       "ApiResponseReconcileReport" : {
         "properties" : {
           "code" : {
@@ -3816,6 +3838,42 @@
           }
         },
         "required" : [ "active", "createdAt", "id", "platform", "tokenPreview", "updatedAt" ],
+        "type" : "object"
+      },
+      "PushTokenAuditDto" : {
+        "properties" : {
+          "accountsAfter" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "accountsBefore" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "checked" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "deactivated" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dead" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "results" : {
+            "additionalProperties" : {
+              "additionalProperties" : {
+                "format" : "int32",
+                "type" : "integer"
+              },
+              "type" : "object"
+            },
+            "type" : "object"
+          }
+        },
+        "required" : [ "accountsAfter", "accountsBefore", "checked", "deactivated", "dead", "results" ],
         "type" : "object"
       },
       "RecapDto" : {
@@ -6331,6 +6389,33 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseNotificationAdminStatsDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "notification-admin-controller" ]
+      }
+    },
+    "/admin/notifications/tokens/audit" : {
+      "post" : {
+        "operationId" : "auditTokens",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "deactivate",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePushTokenAuditDto"
                 }
               }
             },

@@ -47,4 +47,21 @@ class BehaviourViewsTest {
         assertEquals(false, funnel["saw_paywall"])
         assertEquals("words", jdbc.queryForObject("SELECT screen FROM v_screen_usage WHERE platform = 'iOS'", String::class.java))
     }
+
+    @Test
+    fun `behaviour views leave out the CI and showcase accounts`() {
+        val id = userRepository.saveAndFlush(User(email = "views@test.vokab.dev", name = "CI")).requireId()
+        appEventRepository.saveAndFlush(
+            AppEvent(
+                userId = id, eventName = "screen_view", properties = """{"screen":"ci-only"}""",
+                platform = "CI", clientTimestamp = Instant.now(),
+            )
+        )
+
+        fun count(where: String) = jdbc.queryForObject("SELECT COUNT(*) FROM $where", Long::class.java)
+
+        assertEquals(0L, count("v_event_usage WHERE platform = 'CI'"))
+        assertEquals(0L, count("v_screen_usage WHERE screen = 'ci-only'"))
+        assertEquals(0L, count("v_user_funnel WHERE user_id = $id"))
+    }
 }

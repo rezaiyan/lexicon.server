@@ -66,7 +66,7 @@ spring:
         version: 0.1.0
         protocol: STATELESS
         instructions: >-
-          Lexicon is the learner's vocabulary notebook. Use these tools to look up the words and
+          Hamava is the learner's vocabulary notebook. Use these tools to look up the words and
           tags they have saved. Word levels run from 0 (new) to 6 (mastered).
 
   h2:
@@ -197,7 +197,7 @@ app:
     push-notifications-enabled: ${PUSH_NOTIFICATIONS_ENABLED:true}
 
   links:
-    base-url: ${LINKS_BASE_URL:https://lexicon.alirezaiyan.com}
+    base-url: ${LINKS_BASE_URL:https://hamava.alirezaiyan.com}
 
   # Invite a friend: credits each of the two gets after the friend's first review. 0 = feature off.
   invites:

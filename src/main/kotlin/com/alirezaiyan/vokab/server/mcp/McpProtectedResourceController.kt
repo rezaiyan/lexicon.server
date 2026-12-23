@@ -32,6 +32,6 @@ class McpProtectedResourceController(private val appProperties: AppProperties) {
         @JsonProperty("authorization_servers") val authorizationServers: List<String>,
         @JsonProperty("scopes_supported") val scopesSupported: List<String>,
         @JsonProperty("bearer_methods_supported") val bearerMethodsSupported: List<String> = listOf("header"),
-        @JsonProperty("resource_name") val resourceName: String = "Lexicon",
+        @JsonProperty("resource_name") val resourceName: String = "Hamava",
     )
 }

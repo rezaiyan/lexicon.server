@@ -57,13 +57,13 @@ class McpSignInController(
         response: HttpServletResponse,
     ): ResponseEntity<McpSignInResponse> = when {
         !isSameOrigin(request.getHeader(HttpHeaders.ORIGIN)) ->
-            refuse(HttpStatus.FORBIDDEN, "Sign in from the Lexicon page")
+            refuse(HttpStatus.FORBIDDEN, "Sign in from the Hamava page")
         !rateLimits.getAuthBucket(clientIp(request)).tryConsume(1) ->
             refuse(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts, try again in a minute")
         else -> when (val result = oauthService.signIn(body.idToken)) {
             McpOAuthService.SignInResult.InvalidToken -> refuse(HttpStatus.UNAUTHORIZED, "Google sign-in failed")
             McpOAuthService.SignInResult.NoAccount ->
-                refuse(HttpStatus.FORBIDDEN, "No Lexicon account uses this Google account. Sign up in the app first.")
+                refuse(HttpStatus.FORBIDDEN, "No Hamava account uses this Google account. Sign up in the app first.")
             is McpOAuthService.SignInResult.SignedIn ->
                 ResponseEntity.ok(startSession(result.userId, request, response))
         }

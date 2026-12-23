@@ -173,7 +173,7 @@ class SharedListTest {
         page("Mozilla/5.0 (Linux; Android 16)")
             .andExpect(content().string(containsString("2 Wörter zum Lernen")))
             .andExpect(content().string(containsString("<summary lang=\"de\" dir=\"auto\">das Brot")))
-            .andExpect(content().string(containsString("intent://lexicon.alirezaiyan.com/l/${token(link)}#Intent;scheme=https")))
+            .andExpect(content().string(containsString("intent://hamava.alirezaiyan.com/l/${token(link)}#Intent;scheme=https")))
         page("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)")
             .andExpect(content().string(containsString("https://apps.apple.com/app/id6753774009")))
         page("Mozilla/5.0 (Macintosh)")

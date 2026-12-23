@@ -12,7 +12,7 @@ import java.net.URLEncoder
 import java.util.Locale
 
 /**
- * The web page behind a link shared from the app, for people who don't have Lexicon yet. Plain HTML
+ * The web page behind a link shared from the app, for people who don't have Hamava yet. Plain HTML
  * without scripts: the text on it comes from learners, so everything is escaped and the CSP allows
  * nothing but the inline style and the app icon.
  *
@@ -133,7 +133,7 @@ class PublicPage(private val appProperties: AppProperties) {
     private companion object {
         const val APP_STORE_ID = "6753774009"
         const val APP_STORE = "https://apps.apple.com/app/id$APP_STORE_ID"
-        const val SITE = "https://alirezaiyan.com/lexicon"
+        const val SITE = "https://alirezaiyan.com/hamava"
         const val CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; " +
             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
@@ -157,11 +157,11 @@ class PublicPage(private val appProperties: AppProperties) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 $banner
-<title>$title · Lexicon</title>
+<title>$title · Hamava</title>
 <meta name="description" content="$description">
 <meta property="og:title" content="$title">
 <meta property="og:description" content="$description">
-<meta property="og:site_name" content="Lexicon">
+<meta property="og:site_name" content="Hamava">
 <link rel="icon" href="/icon-192.png">
 <style>
   :root { --bg: #f7f5fb; --card: #ffffff; --text: #1d1b20; --muted: #625b71; --accent: #6750a4; --on: #ffffff; --line: #e7e0ec; }
@@ -190,9 +190,9 @@ $banner
 </head>
 <body>
 <main>
-  <img class="icon" src="/icon-192.png" alt="Lexicon">
+  <img class="icon" src="/icon-192.png" alt="Hamava">
   $body
-  <a class="report" href="https://alirezaiyan.com/lexicon/support">$report</a>
+  <a class="report" href="https://alirezaiyan.com/hamava/support">$report</a>
 </main>
 </body>
 </html>

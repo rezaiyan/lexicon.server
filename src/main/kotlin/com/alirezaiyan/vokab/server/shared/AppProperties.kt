@@ -28,7 +28,7 @@ data class AppProperties(
 )
 
 /** Links shared from the app. [baseUrl] is the web app's address; Caddy routes the public pages here. */
-data class LinksConfig(var baseUrl: String = "https://lexicon.alirezaiyan.com")
+data class LinksConfig(var baseUrl: String = "https://hamava.alirezaiyan.com")
 
 data class StreakConfig(
     /** One missed day in seven doesn't end a streak. Off = every missed day does. */
@@ -43,7 +43,7 @@ data class PasskeyConfig(
      */
     var rpId: String = "lexicon.alirezaiyan.com",
     /** Shown by some credential providers next to the account. */
-    var rpName: String = "Lexicon",
+    var rpName: String = "Hamava",
     /** Android app allowed to use the passkeys. */
     var androidPackage: String = "com.alirezaiyan.vokab",
     /** SHA-256 of each Android signing certificate, `AA:BB:…` as keytool and Play Console print it (comma-separated). */

@@ -61,7 +61,7 @@ internal object McpConsentPage {
             append("</strong> but sends you back to a different site. Only continue if you expected that.</p>")
         }
         if (client.unverified) {
-            append("""<p class="warn">Lexicon hasn't verified this app: it chose its own name. """)
+            append("""<p class="warn">Hamava hasn't verified this app: it chose its own name. """)
             append("Check that the address below belongs to the app you meant to connect.</p>")
         }
     }
@@ -84,7 +84,7 @@ internal object McpConsentPage {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Allow access to Lexicon</title>
+<title>Allow access to Hamava</title>
 <style>
   :root { --bg: #f7f5fb; --card: #ffffff; --text: #1d1b20; --muted: #625b71; --accent: #6750a4; --line: #e7e0ec; --warn: #b3261e; }
   @media (prefers-color-scheme: dark) {
@@ -110,9 +110,9 @@ internal object McpConsentPage {
 </head>
 <body>
 <main>
-  <h1>__NAME__ wants to use your Lexicon</h1>
+  <h1>__NAME__ wants to use your Hamava</h1>
   __PUBLISHER__
-  <p>After you choose, you'll go back to __HOSTS__. Only allow apps you trust; you can disconnect them anytime in Lexicon's Settings.</p>
+  <p>After you choose, you'll go back to __HOSTS__. Only allow apps you trust; you can disconnect them anytime in Hamava's Settings.</p>
   <form method="post" action="__ACTION__">
     __HIDDEN__
     <fieldset>

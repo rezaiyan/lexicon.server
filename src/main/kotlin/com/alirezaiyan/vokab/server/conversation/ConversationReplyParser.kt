@@ -25,7 +25,11 @@ private data class RawCorrection(
     val spoken: Boolean? = null,
 )
 
-private data class RawReply(val reply: String? = null, val correction: RawCorrection? = null)
+private data class RawReply(
+    val heard: String? = null,
+    val reply: String? = null,
+    val correction: RawCorrection? = null,
+)
 
 private data class RawWord(val term: String? = null, val translation: String? = null)
 
@@ -69,7 +73,10 @@ internal object ConversationReplyParser {
             ?: raw.takeUnless { LOOKS_LIKE_JSON.containsMatchIn(it) }.orEmpty()
         val text = speakable(reply)
         if (text.isEmpty()) return null
-        return PartnerReplyDto(reply = text, correction = parsed?.correction?.clean())
+        // A "correction" that only gives back what they really said blames the learner for speech recognition
+        val heard = parsed?.heard.orEmpty().normalized()
+        val correction = parsed?.correction?.clean()?.takeUnless { it.corrected.normalized() in heard }
+        return PartnerReplyDto(reply = text, correction = correction)
     }
 
     fun parseRecap(raw: String): RecapDto? = parseReview(raw)?.recap

@@ -36,6 +36,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   streak push uses its fixed text in every language
 
 ### Fixed
+- The voice partner works out what a learner with an accent meant when the phone misheard them, and no longer
+  "corrects" words speech recognition got wrong
+- A spoken turn may be up to 2000 characters: a long one used to be refused at 500
 - Requests sent at the same moment for one conversation are handled one after another, so the first free
   conversation, the paid turns and the recap each count once
 - Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered

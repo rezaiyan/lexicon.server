@@ -304,7 +304,7 @@ private fun historyMessages(session: ConversationSession, turns: List<Conversati
     return if (dropped == 0) opening + recent else recent
 }
 
-private fun String.normalized() = lowercase().filter { it.isLetterOrDigit() }
+internal fun String.normalized() = lowercase().filter { it.isLetterOrDigit() }
 
 private fun String.sameLineAs(other: String): Boolean = normalized() == other.normalized()
 

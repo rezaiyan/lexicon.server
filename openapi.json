@@ -2271,7 +2271,7 @@
             "type" : "boolean"
           },
           "text" : {
-            "maxLength" : 500,
+            "maxLength" : 2000,
             "minLength" : 0,
             "type" : "string"
           }

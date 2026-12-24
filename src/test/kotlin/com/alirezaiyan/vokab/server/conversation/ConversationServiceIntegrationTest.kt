@@ -78,7 +78,7 @@ class ConversationServiceIntegrationTest {
     @Autowired lateinit var memoryService: LearnerMemoryService
     @Autowired lateinit var credits: CreditService
     @Autowired lateinit var transcriptCleanup: TranscriptCleanup
-    @Autowired lateinit var unusedRefunds: UnusedConversationRefunds
+    @Autowired lateinit var idle: IdleConversations
 
     private lateinit var user: User
     private lateinit var other: User
@@ -220,16 +220,82 @@ class ConversationServiceIntegrationTest {
         }
     }
 
-    @Test
-    fun `idle session expires`() {
-        val session = start()
-        val stored = sessions.findById(session.sessionId).orElseThrow()
-        stored.lastTurnAt = Instant.now(clock).minus(ConversationService.IDLE_TIMEOUT).minusSeconds(60)
+    private fun idleFor(sessionId: Long, time: Duration) {
+        val stored = sessions.findById(sessionId).orElseThrow()
+        stored.lastTurnAt = Instant.now(clock).minus(time)
         sessions.save(stored)
+    }
+
+    private fun talk(sessionId: Long, turnId: String = "t-1") {
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        service.turn(user.requireId(), sessionId, ConversationTurnRequest(turnId, "Einen Kaffee"))
+    }
+
+    @Test
+    fun `a conversation paused for days goes on, one past the resume window does not`() {
+        val id = start().sessionId
+        idleFor(id, Duration.ofDays(6))
+        talk(id)
+
+        idleFor(id, ConversationService.RESUME_WINDOW.plusMinutes(1))
 
         assertThrows<ConversationExpiredException> {
-            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Hallo"))
+            service.turn(user.requireId(), id, ConversationTurnRequest("t-2", "Hallo"))
         }
+        assertNull(service.current(user.requireId()).conversation)
+    }
+
+    @Test
+    fun `the conversation left open can be picked up with its lines`() {
+        assertNull(service.current(user.requireId()).conversation)
+        val id = start().sessionId
+        talk(id)
+
+        val open = assertNotNull(service.current(user.requireId()).conversation)
+
+        assertEquals(id, open.sessionId)
+        assertEquals("Hallo! Was darf es sein?", open.opening)
+        assertEquals(listOf(PastTurnDto("Einen Kaffee", "Gern!", null)), open.turns)
+        assertEquals(ConversationService.TURNS_PER_BLOCK - 1, open.turnsLeft)
+        assertNull(service.current(other.requireId()).conversation)
+
+        ai.answers += """{"summary": "Coffee."}"""
+        service.end(user.requireId(), id)
+        assertNull(service.current(user.requireId()).conversation)
+    }
+
+    @Test
+    fun `a recap that fails keeps the conversation open so it can be asked for again`() {
+        val id = start().sessionId
+        talk(id)
+        ai.answers += null
+
+        assertThrows<UpstreamServiceException> { service.end(user.requireId(), id) }
+
+        ai.answers += """{"summary": "You ordered coffee."}"""
+        assertEquals("You ordered coffee.", service.end(user.requireId(), id).recap?.summary)
+    }
+
+    @Test
+    fun `an abandoned conversation is reviewed once another one replaced it or it can't be continued`() {
+        val old = start("s-old").sessionId
+        talk(old)
+        idleFor(old, IdleConversations.IDLE.plusMinutes(1))
+        idle.reviewAbandoned()
+        assertEquals(ConversationStatus.ACTIVE, sessions.findById(old).orElseThrow().status, "still the latest one")
+
+        val latest = start("s-new").sessionId
+        talk(latest)
+        ai.answers += """{"summary": "Coffee.", "facts": ["Drinks coffee"]}"""
+        idle.reviewAbandoned()
+
+        assertEquals(ConversationStatus.ENDED, sessions.findById(old).orElseThrow().status)
+        assertEquals(listOf("Drinks coffee"), memoryService.get(user.requireId(), "de").facts)
+        assertEquals(ConversationStatus.ACTIVE, sessions.findById(latest).orElseThrow().status)
+
+        idleFor(latest, ConversationService.RESUME_WINDOW.plusMinutes(1))
+        idle.reviewAbandoned() // no recap this time: it is closed all the same
+        assertEquals(ConversationStatus.ENDED, sessions.findById(latest).orElseThrow().status)
     }
 
     @Test
@@ -411,6 +477,7 @@ class ConversationServiceIntegrationTest {
         ai.answers += """{"reply": "Gern!", "correction": null}"""
         service.turn(user.requireId(), id, ConversationTurnRequest("t-1", "Einen Kaffee, bitte"))
 
+        ai.answers += """{"summary": "Coffee."}"""
         service.end(user.requireId(), id)
 
         assertEquals(afterStart, balance())
@@ -422,13 +489,11 @@ class ConversationServiceIntegrationTest {
         val before = balance()
         val id = start("s-2").sessionId
 
-        unusedRefunds.refundUnused()
+        idle.refundUnused()
         assertTrue(balance() < before, "still within its idle time")
 
-        val session = sessions.findById(id).orElseThrow()
-        session.lastTurnAt = Instant.now(clock).minus(ConversationService.IDLE_TIMEOUT).minusSeconds(1)
-        sessions.save(session)
-        unusedRefunds.refundUnused()
+        idleFor(id, IdleConversations.IDLE.plusSeconds(1))
+        idle.refundUnused()
 
         assertEquals(before, balance())
         assertThrows<ConversationExpiredException> { start("s-2") }

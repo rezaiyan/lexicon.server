@@ -67,6 +67,26 @@ data class StartConversationResponse(
     val turnsLeft: Int,
 )
 
+/** One finished exchange of an [OpenConversationDto]. */
+data class PastTurnDto(val text: String, val reply: String, val correction: CorrectionDto?)
+
+/** A conversation that can still be continued, with everything the app needs to show it again. */
+data class OpenConversationDto(
+    val sessionId: Long,
+    val language: String,
+    val nativeLanguage: String,
+    val level: String,
+    val scenario: Scenario,
+    val options: ConversationOptionsDto,
+    val opening: String,
+    val focusWords: List<String>,
+    val turnsLeft: Int,
+    val turns: List<PastTurnDto>,
+)
+
+/** [conversation] is null when nothing was left open. */
+data class CurrentConversationResponse(val conversation: OpenConversationDto?)
+
 data class RecapWordDto(val term: String, val translation: String)
 
 data class RecapDto(

@@ -64,6 +64,11 @@ class ConversationController(
             .body(ApiResponse(success = true, data = conversationService.start(user.id, request)))
     }
 
+    /** The conversation the learner left open, if any; continue it with `/{id}/turns`. */
+    @GetMapping("/current")
+    fun current(@AuthenticationPrincipal user: AuthUser): ResponseEntity<ApiResponse<CurrentConversationResponse>> =
+        ResponseEntity.ok(ApiResponse(success = true, data = conversationService.current(user.id)))
+
     @PostMapping("/{id}/turns")
     fun turn(
         @AuthenticationPrincipal user: AuthUser,

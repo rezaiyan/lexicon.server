@@ -121,6 +121,16 @@ class ConversationService(
     fun isFirstConversation(userId: Long): Boolean =
         !sessionRepository.existsByUserId(userId) && benefitClaims.of(userId)?.conversationUsed != true
 
+    /** The conversation the learner last left open, to pick up where it stopped (the app was closed or killed). */
+    fun current(userId: Long): CurrentConversationResponse {
+        val session = sessionRepository
+            .findFirstByUserIdAndStatusOrderByLastTurnAtDesc(userId, ConversationStatus.ACTIVE)
+            ?.takeIf { it.isActiveAt(Instant.now(clock)) }
+            ?: return CurrentConversationResponse(null)
+        val turns = turnRepository.findAllBySessionIdOrderBySeq(requireNotNull(session.id))
+        return CurrentConversationResponse(session.toOpenConversation(turns))
+    }
+
     fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
         owned(userId, sessionId)
         return leases.forSession(sessionId) { answer(userId, sessionId, request) }
@@ -186,16 +196,17 @@ class ConversationService(
     }
 
     /**
-     * Ends the session; idempotent. The recap is best effort: a failed one leaves it null. When nothing
-     * was said, the learner got nothing for the first block, so its credits go back.
+     * Ends the session; idempotent. When nothing was said, the learner got nothing for the first block, so
+     * its credits go back. When the recap they asked for can't be written, this fails and the session stays
+     * open, so asking again can still get it; [giveUp] ends it without one.
      */
-    fun end(userId: Long, sessionId: Long): EndConversationResponse {
+    fun end(userId: Long, sessionId: Long, giveUp: Boolean = false): EndConversationResponse {
         val session = owned(userId, sessionId)
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
-        return leases.forSession(sessionId) { close(userId, sessionId) }
+        return leases.forSession(sessionId) { close(userId, sessionId, giveUp) }
     }
 
-    private fun close(userId: Long, sessionId: Long): EndConversationResponse {
+    private fun close(userId: Long, sessionId: Long, giveUp: Boolean): EndConversationResponse {
         val session = owned(userId, sessionId)
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
 
@@ -203,6 +214,9 @@ class ConversationService(
         val memory = memoryService.load(userId, session.language)
         // Reviewed even with the recap off: it is also how the partner remembers the learner.
         val review = if (turns.isNotEmpty()) reviewFor(session, turns, memory) else null
+        if (review == null && turns.isNotEmpty() && session.optRecap && !giveUp) {
+            throw UpstreamServiceException("Conversation recap could not be written")
+        }
         val recap = review?.recap?.takeIf { session.optRecap }
         write {
             val fresh = sessionRepository.findById(sessionId).orElseThrow()
@@ -284,7 +298,9 @@ class ConversationService(
     private fun <T> write(block: () -> T): T = writeTx.execute { block() } as T
 
     companion object {
-        val IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
+        /** How long a paused or abandoned conversation can still be continued; its turns are paid for. */
+        val RESUME_WINDOW: Duration = Duration.ofDays(7)
+
         /** Most exchanges sent with a turn; just after dropping old ones, [HISTORY_STEP] - 1 fewer. */
         const val HISTORY_EXCHANGES = 16
         const val HISTORY_STEP = 8
@@ -325,7 +341,7 @@ private fun String.sameLineAs(other: String): Boolean = normalized() == other.no
 private fun ConversationSession.focusWordList(): List<String> = conversationMapper.readValue(focusWords)
 
 private fun ConversationSession.isActiveAt(now: Instant): Boolean =
-    status == ConversationStatus.ACTIVE && !lastTurnAt.isBefore(now.minus(ConversationService.IDLE_TIMEOUT))
+    status == ConversationStatus.ACTIVE && !lastTurnAt.isBefore(now.minus(ConversationService.RESUME_WINDOW))
 
 private fun ConversationSession.turnsLeft(): Int = (turnsPaid - turnsUsed).coerceAtLeast(0)
 
@@ -334,6 +350,22 @@ private fun ConversationSession.toStartResponse() = StartConversationResponse(
     opening = PartnerReplyDto(reply = opening),
     focusWords = focusWordList(),
     turnsLeft = turnsLeft(),
+)
+
+private fun ConversationSession.toOpenConversation(turns: List<ConversationTurn>) = OpenConversationDto(
+    sessionId = requireNotNull(id),
+    language = language,
+    nativeLanguage = nativeLanguage,
+    level = level,
+    scenario = scenario,
+    options = ConversationOptionsDto(corrections = optCorrections, dueWords = optDueWords, recap = optRecap),
+    opening = opening,
+    focusWords = focusWordList(),
+    turnsLeft = turnsLeft(),
+    turns = turns.map { turn ->
+        val reply = turn.toReply()
+        PastTurnDto(text = turn.userText, reply = reply.reply, correction = reply.correction)
+    },
 )
 
 private fun ConversationTurn.toReply() = PartnerReplyDto(

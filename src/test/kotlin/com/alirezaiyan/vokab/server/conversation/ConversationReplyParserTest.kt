@@ -105,4 +105,11 @@ class ConversationReplyParserTest {
         assertNull(parse("Gestern: ich bin gegangen")?.correction)
         assertEquals("Ich bin gegangen.", parse("Gestern ich habe gegangen")?.correction?.corrected)
     }
+
+    @Test
+    fun `a long reply is spoken to its last word`() {
+        val reply = "Das ist eine lange Antwort mit vielen Wörtern. ".repeat(15).trim()
+
+        assertEquals(reply, ConversationReplyParser.parseReply("""{"reply": "$reply"}""")?.reply)
+    }
 }

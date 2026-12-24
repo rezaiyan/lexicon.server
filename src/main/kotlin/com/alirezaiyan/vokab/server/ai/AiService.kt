@@ -169,7 +169,8 @@ class AiService(
                 "optionalStats" to optionalStats.joinToString("\n"),
             ),
         )
-        return aiClient.complete(prompt + writeIn(ctx.language), AiOperation.DAILY_INSIGHT).orFail(AiOperation.DAILY_INSIGHT)
+        return aiClient.complete(prompt + writeIn(ctx.language), AiOperation.DAILY_INSIGHT)
+            .orFail(AiOperation.DAILY_INSIGHT)
     }
 
     private fun writeIn(language: String?): String =

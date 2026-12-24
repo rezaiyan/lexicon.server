@@ -15,12 +15,16 @@ interface ActiveToken {
 }
 
 @Repository
+@Suppress("TooManyFunctions") // one query per need of the push senders and the admin dashboard
 interface PushTokenRepository : JpaRepository<PushToken, Long> {
     fun findByToken(token: String): Optional<PushToken>
     fun findByUserAndActiveTrue(user: User): List<PushToken>
     fun findByUser(user: User): List<PushToken>
 
-    @Query("SELECT p.token AS token, p.user.id AS userId, CAST(p.platform AS string) AS platform FROM PushToken p WHERE p.active = true")
+    @Query(
+        "SELECT p.token AS token, p.user.id AS userId, CAST(p.platform AS string) AS platform " +
+            "FROM PushToken p WHERE p.active = true"
+    )
     fun findActiveTokens(): List<ActiveToken>
 
     /**

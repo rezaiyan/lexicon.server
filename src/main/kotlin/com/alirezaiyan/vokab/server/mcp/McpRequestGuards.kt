@@ -76,7 +76,8 @@ internal class McpScopeFilter(
             val scopes = McpScopes.asParameter(granted.filter { it in McpScopes.ALL } + needed)
             response.setHeader(
                 HttpHeaders.WWW_AUTHENTICATE,
-                """Bearer error="insufficient_scope", scope="$scopes", resource_metadata="${resourceMetadataUrl(request)}", """ +
+                """Bearer error="insufficient_scope", scope="$scopes", """ +
+                    """resource_metadata="${resourceMetadataUrl(request)}", """ +
                     """error_description="This call needs $needed access"""",
             )
             response.status = HttpServletResponse.SC_FORBIDDEN

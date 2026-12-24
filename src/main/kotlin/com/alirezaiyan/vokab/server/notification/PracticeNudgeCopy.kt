@@ -18,7 +18,11 @@ internal fun practiceNudgePayload(
     val bestScore = history?.bestWordRushScore ?: 0
     val key = when (type) {
         NotificationType.WORD_RUSH ->
-            if (PracticeNudgePolicy.isRegular(history?.lastWordRushAt, now) && bestScore > 0) "rush.best" else "rush.new"
+            if (PracticeNudgePolicy.isRegular(history?.lastWordRushAt, now) && bestScore > 0) {
+                "rush.best"
+            } else {
+                "rush.new"
+            }
         NotificationType.LISTENING ->
             if (PracticeNudgePolicy.isRegular(history?.lastListeningAt, now)) "listen.back" else "listen.new"
         else -> error("Not a practice nudge: $type")

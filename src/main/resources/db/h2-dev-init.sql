@@ -7,6 +7,5 @@ CREATE DOMAIN IF NOT EXISTS JSONB AS JSON;
 -- No entity: NamedLocks uses plain JDBC
 CREATE TABLE IF NOT EXISTS named_locks (
     name         VARCHAR(100) PRIMARY KEY,
-    owner        VARCHAR(36)  NOT NULL,
     locked_until BIGINT       NOT NULL
 );

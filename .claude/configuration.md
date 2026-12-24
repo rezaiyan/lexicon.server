@@ -42,8 +42,10 @@ All secrets + env-specific values injected via env vars. Without `DATABASE_URL` 
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL |
 | `OPENROUTER_FALLBACK_MODEL` | — | Model tried when the main one is down (the voice partner falls back to `OPENROUTER_MODEL`) |
 | `AI_DAILY_BUDGET_USD` | `10` | All AI calls stop until midnight UTC at this cost, with an admin alert; `0` = no limit |
-| `CONVERSATION_RATE_LIMIT_PER_MINUTE` | `20` | Voice conversation calls per user per minute |
 | `CONVERSATION_TRANSCRIPT_RETENTION_DAYS` | `90` | Days a voice transcript is kept; recap and memory stay; `0` = forever |
+| `AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY` | `150` | Photo extractions per user per day |
+| `AI_RATE_LIMIT_AI_CALLS_PER_DAY` | `400` | Text AI calls per user per day |
+| `AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY` | `700` | Conversation calls (start, turn, end) per user per day |
 
 ## AppProperties (Kotlin)
 

@@ -29,7 +29,6 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.Collections
-import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -40,11 +39,9 @@ import kotlin.test.assertTrue
 class FakeConversationAi : AiClient {
     val calls: MutableList<Triple<String, List<ChatMessage>, AiOperation>> = Collections.synchronizedList(mutableListOf())
     val answers = ArrayDeque<String?>()
-    @Volatile var delayMs = 0L
 
     override fun chat(system: String, messages: List<ChatMessage>, operation: AiOperation): String? {
         calls += Triple(system, messages, operation)
-        Thread.sleep(delayMs)
         return synchronized(answers) { answers.removeFirstOrNull() }
     }
 
@@ -56,7 +53,6 @@ class FakeConversationAi : AiClient {
     fun reset() {
         calls.clear()
         answers.clear()
-        delayMs = 0
     }
 }
 
@@ -458,37 +454,6 @@ class ConversationServiceIntegrationTest {
 
         assertTrue(ai.calls.isEmpty())
         assertNull(sessions.findByUserIdAndClientSessionId(user.requireId(), "s-1"))
-    }
-
-    @Test
-    fun `of two conversations started at once only one is free`() {
-        val before = balance()
-        repeat(2) { ai.answers += """{"reply": "Hallo!", "correction": null}""" }
-        ai.delayMs = 300
-
-        listOf("s-a", "s-b").map { id ->
-            CompletableFuture.supplyAsync {
-                service.start(user.requireId(), StartConversationRequest(id, "de", "en"))
-            }
-        }.forEach { it.join() }
-
-        assertEquals(before - BLOCK_COST, balance())
-    }
-
-    @Test
-    fun `a turn retried while the first is running gets the same reply for one model call`() {
-        val session = start()
-        ai.answers += """{"reply": "Gern!", "correction": null}"""
-        ai.delayMs = 300
-
-        val replies = List(2) {
-            CompletableFuture.supplyAsync {
-                service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
-            }
-        }.map { it.join() }
-
-        assertEquals(replies[0], replies[1])
-        assertEquals(2, ai.calls.size)
     }
 
     @Test

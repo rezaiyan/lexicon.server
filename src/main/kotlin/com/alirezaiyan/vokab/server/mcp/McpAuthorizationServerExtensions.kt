@@ -143,7 +143,8 @@ internal class McpResourceParameter(private val mcpResources: Collection<String>
         }
     }
 
-    private fun invalidTarget() = OAuth2Error(INVALID_TARGET, "Tokens are only issued for ${mcpResources.first()}", null)
+    private fun invalidTarget() =
+        OAuth2Error(INVALID_TARGET, "Tokens are only issued for ${mcpResources.first()}", null)
 
     private companion object {
         const val RESOURCE = "resource"

@@ -1,6 +1,8 @@
 package com.alirezaiyan.vokab.server.conversation
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.stereotype.Repository
@@ -13,6 +15,48 @@ interface ConversationSessionRepository : JpaRepository<ConversationSession, Lon
     fun findByIdAndUserId(id: Long, userId: Long): ConversationSession?
 
     fun existsByUserId(userId: Long): Boolean
+
+    /** Row lock for the short write that counts a turn. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM ConversationSession s WHERE s.id = :id")
+    fun findForUpdate(id: Long): ConversationSession?
+
+    /** 1 when the lease was free (or had run out) and is now the caller's, else 0. */
+    @Modifying
+    @Query(
+        "UPDATE ConversationSession s SET s.busyUntil = :until " +
+            "WHERE s.id = :id AND (s.busyUntil IS NULL OR s.busyUntil < :now)"
+    )
+    fun acquireLease(id: Long, now: Instant, until: Instant): Int
+
+    /** Frees the lease that ends at [until]; 0 when it ran out and someone else holds a newer one. */
+    @Modifying
+    @Query("UPDATE ConversationSession s SET s.busyUntil = NULL WHERE s.id = :id AND s.busyUntil = :until")
+    fun releaseLease(id: Long, until: Instant): Int
+}
+
+@Repository
+interface ConversationStartLeaseRepository : JpaRepository<ConversationStartLease, Long> {
+
+    /** No conflict target, so it also runs on H2; the primary key is the only unique constraint. */
+    @Modifying
+    @Query(
+        value = "INSERT INTO conversation_start_leases (user_id) VALUES (:userId) ON CONFLICT DO NOTHING",
+        nativeQuery = true,
+    )
+    fun insertIfAbsent(userId: Long): Int
+
+    /** As [ConversationSessionRepository.acquireLease]. */
+    @Modifying
+    @Query(
+        "UPDATE ConversationStartLease l SET l.busyUntil = :until " +
+            "WHERE l.userId = :userId AND (l.busyUntil IS NULL OR l.busyUntil < :now)"
+    )
+    fun acquire(userId: Long, now: Instant, until: Instant): Int
+
+    @Modifying
+    @Query("UPDATE ConversationStartLease l SET l.busyUntil = NULL WHERE l.userId = :userId AND l.busyUntil = :until")
+    fun release(userId: Long, until: Instant): Int
 }
 
 @Repository

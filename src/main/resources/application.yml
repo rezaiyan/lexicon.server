@@ -172,7 +172,11 @@ app:
     window-minutes: ${AI_RATE_LIMIT_WINDOW_MINUTES:5}
     photo-calls: ${AI_RATE_LIMIT_PHOTO_CALLS:20}
     ai-calls: ${AI_RATE_LIMIT_AI_CALLS:50}
-    conversation-per-minute: ${CONVERSATION_RATE_LIMIT_PER_MINUTE:20}
+    conversation-calls: ${AI_RATE_LIMIT_CONVERSATION_CALLS:60}
+    # Per user per day; also bounds calls that end up refunded
+    photo-calls-per-day: ${AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY:150}
+    ai-calls-per-day: ${AI_RATE_LIMIT_AI_CALLS_PER_DAY:400}
+    conversation-calls-per-day: ${AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY:700}
     # Per-IP sign-in (/auth/google, /apple, /ci-token) and /auth/refresh + /auth/logout limits, per minute
     auth-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:20}
     refresh-per-minute: ${REFRESH_RATE_LIMIT_PER_MINUTE:60}

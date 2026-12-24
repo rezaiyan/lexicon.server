@@ -12,7 +12,6 @@ CREATE INDEX idx_ai_usage_created ON ai_usage (created_at);
 -- Named locks shared by every server (NamedLocks). A lock past locked_until (epoch ms) is free.
 CREATE TABLE named_locks (
     name         VARCHAR(100) PRIMARY KEY,
-    owner        VARCHAR(36)  NOT NULL,
     locked_until BIGINT       NOT NULL
 );
 

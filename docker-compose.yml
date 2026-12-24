@@ -86,7 +86,7 @@ services:
       AI_RATE_LIMIT_WINDOW_MINUTES:
       AI_RATE_LIMIT_PHOTO_CALLS:
       AI_RATE_LIMIT_AI_CALLS:
-      CONVERSATION_RATE_LIMIT_PER_MINUTE:
+      AI_RATE_LIMIT_CONVERSATION_CALLS:
       CONVERSATION_TRANSCRIPT_RETENTION_DAYS:
       ONBOARDING_AI_GLOBAL_PER_HOUR:
       ONBOARDING_AI_GLOBAL_PER_DAY:
@@ -136,6 +136,10 @@ services:
       # Invite a friend: AI credits for each of the two after the friend's first review; 0 = off
       INVITE_CREDITS: ${INVITE_CREDITS:-0}
       INVITE_MAX_REWARDED: ${INVITE_MAX_REWARDED:-10}
+      # AI calls per user per day; also bound calls whose credits are refunded
+      AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY: ${AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY:-150}
+      AI_RATE_LIMIT_AI_CALLS_PER_DAY: ${AI_RATE_LIMIT_AI_CALLS_PER_DAY:-400}
+      AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY: ${AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY:-700}
       # SHA-256 of every Android signing key, comma-separated: passkeys and app links trust these.
       # The default is the dev debug key; production also needs the Play app signing key.
       PASSKEY_ANDROID_CERT_FINGERPRINTS: "${PASSKEY_ANDROID_CERT_FINGERPRINTS:-C9:64:0F:6A:68:90:AF:6C:26:49:DC:BB:AB:94:79:23:93:5C:FC:10:8B:DF:03:20:78:04:60:5C:5B:79:49:03}"

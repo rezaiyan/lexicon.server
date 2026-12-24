@@ -22,7 +22,8 @@ internal class McpIssuers(config: McpConfig) {
     }
 
     fun resourceMetadataUrl(request: HttpServletRequest): String =
-        of(request) + McpAuthorizationServerConfig.PROTECTED_RESOURCE_METADATA_PATH + McpAuthorizationServerConfig.MCP_PATH
+        of(request) + McpAuthorizationServerConfig.PROTECTED_RESOURCE_METADATA_PATH +
+            McpAuthorizationServerConfig.MCP_PATH
 
     /** Google sign-in must run on the login page's own host: its CSP and the browser block the other one. */
     fun authDomain(request: HttpServletRequest, configured: String): String =

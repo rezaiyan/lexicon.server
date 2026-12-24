@@ -33,6 +33,21 @@ class RateLimitConfigTest {
     }
 
     @Test
+    fun `each kind of AI call has a daily limit below its window limit`() {
+        val limited = RateLimitConfig(
+            AppProperties(
+                rateLimit = RateLimitProperties(photoCallsPerDay = 1, aiCallsPerDay = 1, conversationCallsPerDay = 1),
+            ),
+        )
+
+        listOf(limited.getImageProcessingBucket("1"), limited.getAiBucket("1"), limited.getConversationBucket(1)).forEach {
+            it.consumeOrThrow()
+            val retryAfter = assertThrows<RateLimitExceededException> { it.consumeOrThrow() }.retryAfterSeconds
+            assertTrue(requireNotNull(retryAfter) > 23 * 60 * 60, "retryAfter=$retryAfter")
+        }
+    }
+
+    @Test
     fun `users have their own buckets`() {
         repeat(3) { config.getAiBucket("1").consumeOrThrow() }
 

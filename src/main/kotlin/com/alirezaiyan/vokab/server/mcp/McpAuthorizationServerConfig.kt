@@ -101,7 +101,8 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
                 server.tokenGenerator(DelegatingOAuth2TokenGenerator(jwtGenerator, McpRefreshTokenGenerator(clock)))
                 server.authorizationServerMetadataEndpoint { endpoint ->
                     endpoint.authorizationServerMetadataCustomizer { metadata ->
-                        metadata.clientRegistrationEndpoint("${AuthorizationServerContextHolder.getContext().issuer}$REGISTRATION_PATH")
+                        val issuer = AuthorizationServerContextHolder.getContext().issuer
+                        metadata.clientRegistrationEndpoint("$issuer$REGISTRATION_PATH")
                         metadata.scopes { it.addAll(McpScopes.ALL) }
                         // Public clients (PKCE, no secret) are supported; SAS just doesn't advertise it
                         metadata.tokenEndpointAuthenticationMethod(ClientAuthenticationMethod.NONE.value)
@@ -238,7 +239,9 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
             DelegatingOAuth2TokenValidator(
                 JwtValidators.createDefault(),
                 validator("Token is not from this server") { it.getClaimAsString(JwtClaimNames.ISS) in issuers.all },
-                validator("Token is not for $MCP_PATH") { jwt -> jwt.audience.orEmpty().any { it in issuers.resources } },
+                validator("Token is not for $MCP_PATH") { jwt ->
+                    jwt.audience.orEmpty().any { it in issuers.resources }
+                },
                 // Revoked grants (disconnected apps) fail at once, not when the token expires
                 validator("Token was revoked") { jwt ->
                     authorizationService.findByToken(jwt.tokenValue, OAuth2TokenType.ACCESS_TOKEN)
@@ -272,7 +275,9 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
  * 401 for `/mcp` that tells the client where to start OAuth (RFC 9728): `resource_metadata` names
  * the protected-resource document, which names our authorization server.
  */
-private class McpBearerEntryPoint(private val resourceMetadataUrl: (HttpServletRequest) -> String) : AuthenticationEntryPoint {
+private class McpBearerEntryPoint(
+    private val resourceMetadataUrl: (HttpServletRequest) -> String,
+) : AuthenticationEntryPoint {
     override fun commence(
         request: HttpServletRequest,
         response: HttpServletResponse,

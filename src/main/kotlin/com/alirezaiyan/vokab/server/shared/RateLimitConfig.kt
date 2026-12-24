@@ -15,8 +15,10 @@ private const val MAX_BUCKETS = 100_000L
 /** Leading bytes of an IPv6 address that form its /64 network, what one subscriber usually holds. */
 private const val IPV6_PREFIX_BYTES = 8
 
-/** A bucket idle this long is dropped; never shorter than twice the longest refill window. */
-private val MIN_BUCKET_IDLE: Duration = Duration.ofHours(2)
+private val DAY: Duration = Duration.ofDays(1)
+
+/** A bucket idle this long is dropped; never shorter than twice the longest refill window (a day). */
+private val MIN_BUCKET_IDLE: Duration = DAY.multipliedBy(2)
 
 @Configuration
 @Suppress("TooManyFunctions") // one bucket per kind of call
@@ -54,17 +56,21 @@ class RateLimitConfig(private val appProperties: AppProperties) {
             .build()
     }
 
-    /** Text AI calls (insight, translation, suggestions) per user: `app.rate-limit.ai-calls` per window. */
+    /** Text AI calls (insight, translation, suggestions) per user: `app.rate-limit.ai-calls` per window and `-per-day`. */
     fun getAiBucket(userId: String): Bucket =
-        cache.get(userId) { windowBucket(appProperties.rateLimit.aiCalls) }
+        cache.get(userId) { windowBucket(appProperties.rateLimit.aiCalls, appProperties.rateLimit.aiCallsPerDay) }
 
-    /** Photo extraction calls per user: `app.rate-limit.photo-calls` per window (each call costs more). */
+    /** Photo extraction calls per user: `app.rate-limit.photo-calls` per window and `-per-day` (each costs more). */
     fun getImageProcessingBucket(userId: String): Bucket =
-        cache.get("image_$userId") { windowBucket(appProperties.rateLimit.photoCalls) }
+        cache.get("image_$userId") {
+            windowBucket(appProperties.rateLimit.photoCalls, appProperties.rateLimit.photoCallsPerDay)
+        }
 
-    /** Voice conversation calls per user: `app.rate-limit.conversation-per-minute`, faster than anyone talks. */
+    /** Voice conversation calls per user: `app.rate-limit.conversation-calls` per window and `-per-day`. */
     fun getConversationBucket(userId: Long): Bucket =
-        cache.get("conversation_$userId") { perMinuteBucket(appProperties.rateLimit.conversationPerMinute) }
+        cache.get("conversation_$userId") {
+            windowBucket(appProperties.rateLimit.conversationCalls, appProperties.rateLimit.conversationCallsPerDay)
+        }
 
     /**
      * Refused AI instructions per user. Only refusals consume; an empty bucket pauses the user's
@@ -78,11 +84,16 @@ class RateLimitConfig(private val appProperties: AppProperties) {
             Bucket.builder().addLimit(limit).build()
         }
 
-    /** [calls] tokens that all come back at once at the end of each `app.rate-limit.window-minutes`. */
-    private fun windowBucket(calls: Long): Bucket {
+    /**
+     * [calls] tokens that all come back at once at the end of each `app.rate-limit.window-minutes`,
+     * and at most [perDay] a day. In memory, so a restart starts both again.
+     */
+    private fun windowBucket(calls: Long, perDay: Long): Bucket {
         val window = Duration.ofMinutes(appProperties.rateLimit.windowMinutes)
-        val limit = Bandwidth.builder().capacity(calls).refillIntervally(calls, window).build()
-        return Bucket.builder().addLimit(limit).build()
+        return Bucket.builder()
+            .addLimit(Bandwidth.builder().capacity(calls).refillIntervally(calls, window).build())
+            .addLimit(Bandwidth.builder().capacity(perDay).refillIntervally(perDay, DAY).build())
+            .build()
     }
 
     /** Support chat messages per user: 10 per minute, enough to chat, too few to flood the admin. */

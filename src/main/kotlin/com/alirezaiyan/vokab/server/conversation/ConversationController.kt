@@ -84,5 +84,5 @@ class ConversationController(
     }
 
     private fun consumeRateLimit(user: AuthUser) = rateLimitConfig.getConversationBucket(user.id)
-        .consumeOrThrow { logger.warn { "Conversation rate limit exceeded for userId=${user.id}" } }
+        .consumeOrThrow { logger.warn { "Rate limit exceeded for userId=${user.id} on conversations" } }
 }

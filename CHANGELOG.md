@@ -27,6 +27,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schema, and a daily budget for everything (`AI_DAILY_BUDGET_USD`, 10 by default)
 - Voice transcripts are deleted after 90 days (`CONVERSATION_TRANSCRIPT_RETENTION_DAYS`)
 - With several servers, only one runs each notification job
+- AI calls have a daily limit per user on top of the 5-minute one, and conversations have both
+- The server refuses to start when an AI action has no price, or a price or allowance is negative
 - Re-engagement pushes no longer blame the learner for being away or promise a milestone
 - Learning pushes expire (6 hours, a streak push at the end of the streak day) and replace the previous one
   on the phone instead of piling up
@@ -34,13 +36,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   streak push uses its fixed text in every language
 
 ### Fixed
+- Requests sent at the same moment for one conversation are handled one after another, so the first free
+  conversation, the paid turns and the recap each count once
 - Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered
 - Review reminders are logged, so their taps count
 - Voice replies are no longer lost when the model's reasoning uses up the token limit
 - The AI's notification advice is read even when it comes in a code fence, and a failed answer is asked for
   again the next night instead of being stored as the default for a week
-- Only one conversation can be free: starts sent at the same moment no longer all count as the first
-- A retried conversation request waits for the first one instead of paying for a second model call
 - AI models, limits, credit prices and `COMEBACK_RESCUE_SEND_ENABLED` now reach the container from `.env`
 - `STREAK_FORGIVING` and the Android signing keys now reach the container from `.env`
 

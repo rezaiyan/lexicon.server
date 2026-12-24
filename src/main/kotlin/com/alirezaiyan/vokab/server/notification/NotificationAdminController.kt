@@ -59,7 +59,9 @@ class NotificationAdminController(
 
     /** Checks every active token with FCM (dry run); [deactivate] switches off the dead ones. */
     @PostMapping("/tokens/audit")
-    fun auditTokens(@RequestParam(defaultValue = "false") deactivate: Boolean): ResponseEntity<ApiResponse<PushTokenAuditDto>> =
+    fun auditTokens(
+        @RequestParam(defaultValue = "false") deactivate: Boolean,
+    ): ResponseEntity<ApiResponse<PushTokenAuditDto>> =
         ResponseEntity.ok(ApiResponse(success = true, data = pushTokenAudit.run(deactivate)))
 
     @PostMapping("/jobs/{job}/run")

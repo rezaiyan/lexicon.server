@@ -5,7 +5,13 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /** A due word, enough to pick a bite from. */
-data class DueWordRow(val wordId: Long, val level: Int, /** Epoch millis. */ val nextReviewDate: Long, val text: String = "")
+data class DueWordRow(
+    val wordId: Long,
+    val level: Int,
+    /** Epoch millis. */
+    val nextReviewDate: Long,
+    val text: String = "",
+)
 
 /** A short review a due push offers: [wordIds] in session order, opening with [firstWord]. */
 data class DueBite(val wordIds: List<Long>, val minutes: Int, val mostlyKnown: Boolean, val firstWord: String = "") {

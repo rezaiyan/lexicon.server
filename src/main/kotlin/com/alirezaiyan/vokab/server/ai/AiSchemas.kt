@@ -11,7 +11,12 @@ internal object AiSchemas {
 
     private val correction = arrayOf("original" to string, "corrected" to string, "note" to string)
 
-    val conversationTurn = obj("reply" to string, "correction" to nullable(obj(*correction, "spoken" to boolean)))
+    // "heard" comes first: the model works out misheard speech before it answers
+    val conversationTurn = obj(
+        "heard" to string,
+        "reply" to string,
+        "correction" to nullable(obj(*correction, "spoken" to boolean)),
+    )
 
     val conversationRecap = obj(
         "summary" to string,

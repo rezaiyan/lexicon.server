@@ -8,8 +8,11 @@ private const val MAX_CLIENT_ID = 64
 private const val MAX_LANGUAGE = 16
 private const val MAX_LEVEL = 8
 
-/** Longest learner utterance accepted, in characters (a long spoken sentence or two). */
-const val MAX_UTTERANCE_LENGTH = 500
+/** Longest learner utterance accepted, in characters: the app listens for up to about a minute per turn. */
+const val MAX_UTTERANCE_LENGTH = 2000
+
+/** Longest remembered fact or mistake pattern, in characters. */
+private const val MAX_MEMORY_LINE = 500
 
 /** A scene for the conversation; [prompt] describes it to the model. Names are part of the API. */
 enum class Scenario(val prompt: String) {
@@ -92,8 +95,8 @@ data class LearnerMemoryDto(
 data class ForgetMemoryRequest(
     @field:NotBlank @field:Size(max = MAX_LANGUAGE)
     val language: String,
-    @field:Size(max = MAX_UTTERANCE_LENGTH)
+    @field:Size(max = MAX_MEMORY_LINE)
     val fact: String? = null,
-    @field:Size(max = MAX_UTTERANCE_LENGTH)
+    @field:Size(max = MAX_MEMORY_LINE)
     val pattern: String? = null,
 )

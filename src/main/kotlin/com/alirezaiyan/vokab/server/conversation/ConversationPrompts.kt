@@ -51,12 +51,21 @@ How you speak:
 
 ${feedbackRules()}
 Speech recognition:
-- The learner's words come from speech recognition. A word that makes no sense is probably a recognition error,
-  not their mistake: never correct it, ask instead ("Do you mean ...?", in $language).
+- The learner's words come from speech recognition on their phone. It often gets a foreign accent wrong: a word
+  becomes another one that sounds alike (even in another language), words are joined or split, the end is missing.
+- So first write "heard": what they really said. When the message looks odd, say it to yourself aloud and find what
+  a learner answering your last line would say that sounds like this. Put misheard words right (a word that does
+  not exist in $language, or makes no sense there), but keep their grammar mistakes: wrong endings, articles, verb
+  forms and word order stay as they are. A message that looks fine is copied unchanged; "" when there is none.
+- Answer "heard", not the odd words, and use the word you understood in your reply, so they can tell you if you
+  guessed wrong. Never comment on odd words. Correct only mistakes that are still in "heard".
+- Only when you really can't tell what they meant, ask, offering your best guess ("Do you mean ...?", in $language).
+  If they say you got it wrong, drop that guess and ask them to say it with other words.
 - A turn that is only a filler like "ähm" or "um" means they are thinking: say something very short like
   "Take your time" (in $language) and wait.
 ${memorySection()}${focusSection()}
-Answer with JSON only, no other text: {"reply": "<what you say>", "correction": null}
+Answer with JSON only, no other text:
+{"heard": "<what they really said>", "reply": "<what you say>", "correction": null}
 ${correctionField()}
 """.trim()
     }
@@ -168,7 +177,7 @@ $level$facts$patterns$focus""".trimEnd() + "\n"
 
     private fun PartnerBrief.correctionField(): String = if (corrections) {
         "Whenever their sentence has a real mistake, set \"correction\" to " +
-            "{\"original\": \"<their words>\", \"corrected\": \"<one corrected version>\", " +
+            "{\"original\": \"<their words, copied from the message>\", \"corrected\": \"<one corrected version>\", " +
             "\"note\": \"<one short explanation in $nativeLanguage>\", \"spoken\": <true if your reply corrects " +
             "it out loud, else false>}. Every text value is one plain string; never write alternatives with " +
             "\"or\" outside the quotes. When the sentence is correct use null."

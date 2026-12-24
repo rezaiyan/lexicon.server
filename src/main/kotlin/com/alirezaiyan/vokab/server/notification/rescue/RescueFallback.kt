@@ -33,7 +33,8 @@ object RescueFallback {
 
     fun copy(pool: RescuePool, picks: List<Long>, texts: PushTexts = PushTexts.ENGLISH): RescueCopy {
         val weakWord = pool.weak.first { it.wordId in picks }.text
-        val title = texts["rescue.title", weakWord].takeIf { RescueCopyLinter.graphemes(it) <= RescueCopyLinter.TITLE_MAX }
+        val title = texts["rescue.title", weakWord]
+            .takeIf { RescueCopyLinter.graphemes(it) <= RescueCopyLinter.TITLE_MAX }
             ?: texts["rescue.title.any"]
         return RescueCopy(
             angle = "rematch",

@@ -43,6 +43,7 @@ class UserDataPurger(private val jdbc: NamedParameterJdbcTemplate) {
             "listening_sessions" to "DELETE FROM listening_sessions WHERE user_id = :userId",
             // Turns go with their session (ON DELETE CASCADE)
             "conversation_sessions" to "DELETE FROM conversation_sessions WHERE user_id = :userId",
+            "conversation_start_leases" to "DELETE FROM conversation_start_leases WHERE user_id = :userId",
             "conversation_learner_memory" to "DELETE FROM conversation_learner_memory WHERE user_id = :userId",
             // support_messages go with their thread (ON DELETE CASCADE)
             "support_threads" to "DELETE FROM support_threads WHERE user_id = :userId",

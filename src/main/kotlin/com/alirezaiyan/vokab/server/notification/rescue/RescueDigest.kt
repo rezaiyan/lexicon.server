@@ -20,7 +20,11 @@ class RescueDigest(
     private val clock: Clock,
 ) {
     fun send() {
-        adminChannel.send(AdminTopic.DIGESTS, "📬 Pushes, last $DAYS days", "${pushes()}\n\nComeback rescue\n${rescues()}")
+        adminChannel.send(
+            AdminTopic.DIGESTS,
+            "📬 Pushes, last $DAYS days",
+            "${pushes()}\n\nComeback rescue\n${rescues()}",
+        )
     }
 
     private fun pushes(): String {

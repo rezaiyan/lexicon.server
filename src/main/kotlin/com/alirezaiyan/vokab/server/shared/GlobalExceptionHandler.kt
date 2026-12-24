@@ -79,6 +79,14 @@ class GlobalExceptionHandler {
         return response.body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.RATE_LIMITED))
     }
 
+    @ExceptionHandler(LockBusyException::class)
+    fun handleLockBusyException(ex: LockBusyException): ResponseEntity<ApiResponse<Unit>> {
+        logger.warn { "LockBusyException: ${ex.message}" }
+        return ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ApiResponse(success = false, message = "Still working on your last request. Please try again."))
+    }
+
     @ExceptionHandler(UpstreamServiceException::class)
     fun handleUpstreamServiceException(ex: UpstreamServiceException): ResponseEntity<ApiResponse<Unit>> {
         logger.error { "UpstreamServiceException: ${ex.message}" }

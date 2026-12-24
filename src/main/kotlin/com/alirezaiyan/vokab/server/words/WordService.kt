@@ -29,7 +29,7 @@ class WordService(
         return words.map { it.toDto() }
     }
 
-    /** Lower-cased terms the user already has in [targetLanguage] (stored as a language code, e.g. "de"). */
+    /** Lower-cased terms the user already has in [targetLanguage] (a language code, e.g. "de"), newest first. */
     @Transactional(readOnly = true)
     fun getExistingTermKeys(userId: Long, targetLanguage: String): Set<String> {
         val user = userRepository.getReferenceById(userId)

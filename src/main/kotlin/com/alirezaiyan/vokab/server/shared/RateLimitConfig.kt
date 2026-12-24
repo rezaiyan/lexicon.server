@@ -62,6 +62,10 @@ class RateLimitConfig(private val appProperties: AppProperties) {
     fun getImageProcessingBucket(userId: String): Bucket =
         cache.get("image_$userId") { windowBucket(appProperties.rateLimit.photoCalls) }
 
+    /** Voice conversation calls per user: `app.rate-limit.conversation-per-minute`, faster than anyone talks. */
+    fun getConversationBucket(userId: Long): Bucket =
+        cache.get("conversation_$userId") { perMinuteBucket(appProperties.rateLimit.conversationPerMinute) }
+
     /**
      * Refused AI instructions per user. Only refusals consume; an empty bucket pauses the user's
      * instructions until the window ends (plain AI requests keep working).

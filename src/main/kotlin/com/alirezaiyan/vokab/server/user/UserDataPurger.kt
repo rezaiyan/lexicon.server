@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component
  * inside the caller's transaction.
  *
  * Kept on purpose: `app_events` (anonymous product analytics) and `audit_log` (the deletion record
- * itself). `email_log` rows are detached (`user_id = NULL`), matching its `ON DELETE SET NULL`.
+ * itself). `email_log` and `ai_usage` rows are detached (`user_id = NULL`), matching their `ON DELETE SET NULL`.
  *
  * Adding a table with a `user_id` column? Add it here, or account deletion fails on its FK.
  */
@@ -68,6 +68,8 @@ class UserDataPurger(private val jdbc: NamedParameterJdbcTemplate) {
             "notification_log" to "DELETE FROM notification_log WHERE user_id = :userId",
             "email_subscriptions" to "DELETE FROM email_subscriptions WHERE user_id = :userId",
             "email_log" to "UPDATE email_log SET user_id = NULL WHERE user_id = :userId",
+            // Cost records stay for the totals, no longer tied to anyone
+            "ai_usage" to "UPDATE ai_usage SET user_id = NULL WHERE user_id = :userId",
             // MCP grants: keyed by principal_name (the user id as text), no FK to users
             "oauth2_authorization" to
                 "DELETE FROM oauth2_authorization WHERE principal_name = CAST(:userId AS varchar)",

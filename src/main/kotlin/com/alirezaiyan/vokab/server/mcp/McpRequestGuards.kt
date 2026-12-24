@@ -21,8 +21,8 @@ import java.net.URI
  * DNS-rebinding guard the MCP transport spec requires: a request carrying an `Origin` header
  * (i.e. sent by a browser) must come from a site we trust. Native clients send no Origin.
  */
-internal class McpOriginFilter(issuer: String, extraOrigins: Collection<String>) : OncePerRequestFilter() {
-    private val allowed: Set<String> = (extraOrigins + issuer).mapNotNull(::originOf).toSet()
+internal class McpOriginFilter(origins: Collection<String>) : OncePerRequestFilter() {
+    private val allowed: Set<String> = origins.mapNotNull(::originOf).toSet()
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         val origin = request.getHeader(HttpHeaders.ORIGIN)
@@ -54,7 +54,7 @@ internal class McpOriginFilter(issuer: String, extraOrigins: Collection<String>)
  */
 internal class McpScopeFilter(
     private val objectMapper: ObjectMapper,
-    private val resourceMetadataUrl: String,
+    private val resourceMetadataUrl: (HttpServletRequest) -> String,
 ) : OncePerRequestFilter() {
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
@@ -76,7 +76,7 @@ internal class McpScopeFilter(
             val scopes = McpScopes.asParameter(granted.filter { it in McpScopes.ALL } + needed)
             response.setHeader(
                 HttpHeaders.WWW_AUTHENTICATE,
-                """Bearer error="insufficient_scope", scope="$scopes", resource_metadata="$resourceMetadataUrl", """ +
+                """Bearer error="insufficient_scope", scope="$scopes", resource_metadata="${resourceMetadataUrl(request)}", """ +
                     """error_description="This call needs $needed access"""",
             )
             response.status = HttpServletResponse.SC_FORBIDDEN

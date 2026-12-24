@@ -4,6 +4,7 @@ import com.alirezaiyan.vokab.server.shared.AppProperties
 import com.alirezaiyan.vokab.server.shared.RateLimitConfig
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.annotation.PreDestroy
+import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService
 import org.springframework.stereotype.Component
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -28,7 +29,9 @@ class InstructionGuard(
     private val appProperties: AppProperties,
 ) {
     // Judge calls block on I/O; virtual threads keep a slow judge from holding a platform thread
-    private val judgeExecutor = Executors.newVirtualThreadPerTaskExecutor()
+    // and the security context goes along, so the call is recorded for the learner who asked
+    private val judgeExecutor =
+        DelegatingSecurityContextExecutorService(Executors.newVirtualThreadPerTaskExecutor())
 
     /**
      * The rewritten intent (and any item count) to hand to the generation prompt.

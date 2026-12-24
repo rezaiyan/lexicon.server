@@ -74,6 +74,35 @@ services:
       APPLE_SIGN_IN_KEY_ID: ${APPLE_SIGN_IN_KEY_ID:-}
       APPLE_SIGN_IN_PRIVATE_KEY: ${APPLE_SIGN_IN_PRIVATE_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-haiku-4.5}
+      # AI models, limits, credit prices and the rescue kill switch. No value here on purpose: set in
+      # .env it reaches the container, otherwise the default in application.yml applies.
+      OPENROUTER_CONVERSATION_MODEL:
+      OPENROUTER_CONVERSATION_REASONING:
+      OPENROUTER_JUDGE_MODEL:
+      OPENROUTER_FALLBACK_MODEL:
+      OPENROUTER_TIMEOUT_SECONDS:
+      OPENROUTER_MAX_TOKENS:
+      AI_DAILY_BUDGET_USD:
+      AI_RATE_LIMIT_WINDOW_MINUTES:
+      AI_RATE_LIMIT_PHOTO_CALLS:
+      AI_RATE_LIMIT_AI_CALLS:
+      CONVERSATION_RATE_LIMIT_PER_MINUTE:
+      CONVERSATION_TRANSCRIPT_RETENTION_DAYS:
+      ONBOARDING_AI_GLOBAL_PER_HOUR:
+      ONBOARDING_AI_GLOBAL_PER_DAY:
+      AI_INSTRUCTION_REJECTIONS:
+      AI_INSTRUCTION_REJECTION_WINDOW_MINUTES:
+      AI_INSTRUCTION_JUDGE_TIMEOUT_SECONDS:
+      CREDITS_SIGNUP_BONUS:
+      CREDITS_FREE_MONTHLY:
+      CREDITS_TRIAL_MONTHLY:
+      CREDITS_PREMIUM_MONTHLY:
+      CREDITS_COST_PHOTO:
+      CREDITS_COST_SUGGESTION:
+      CREDITS_COST_TRANSLATION:
+      CREDITS_COST_CONVERSATION:
+      CREDITS_COST_EXAMPLE:
+      COMEBACK_RESCUE_SEND_ENABLED:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:8081}
       TEST_EMAILS: ${TEST_EMAILS:-}
       CI_TEST_AUTH_ENABLED: ${CI_TEST_AUTH_ENABLED:-false}
@@ -113,7 +142,9 @@ services:
       # MCP server for AI apps (docs/mcp.md). Off unless MCP_ENABLED=true in .env.
       # The signing key sits on the jwt_keys volume so connected apps survive redeploys.
       MCP_ENABLED: ${MCP_ENABLED:-false}
-      MCP_ISSUER: ${MCP_ISSUER:-https://lexicon.alirezaiyan.com}
+      MCP_ISSUER: ${MCP_ISSUER:-https://hamava.alirezaiyan.com}
+      # The address before the Hamava rename: apps connected there keep working
+      MCP_PREVIOUS_ISSUERS: ${MCP_PREVIOUS_ISSUERS:-https://lexicon.alirezaiyan.com}
       MCP_SIGNING_KEY_PATH: ${MCP_SIGNING_KEY_PATH:-/app/keys/mcp-signing-key.json}
       MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
       MCP_FIREBASE_WEB_API_KEY: ${MCP_FIREBASE_WEB_API_KEY:-}

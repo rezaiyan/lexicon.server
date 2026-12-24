@@ -152,6 +152,22 @@ class EngagementSegmentSchedulerTest {
     }
 
     @Test
+    fun `refreshAll should store nothing when the AI gave no usable advice`() {
+        val schedule = testSchedule(testUser(), segment = "COLD", aiDecidedAt = null)
+        every { engagementSegmentService.computeSegment(1L) } returns EngagementSegment.COLD
+        every { notificationScheduleRepository.findByUserId(1L) } returns schedule
+        every { notificationScheduleRepository.save(schedule) } returns schedule
+        every { notificationEngagementService.getEngagementStats(1L, any()) } returns engagementStats()
+        every { notificationEngagementService.getDaysSinceLastOpen(1L) } returns 10L
+        every { userProgressService.calculateProgressStats(1L) } returns mockk(relaxed = true)
+        every { notificationAiAdvisor.advise(any()) } returns null
+
+        scheduler.refreshAll(listOf(testUser()))
+
+        assertEquals(null, schedule.aiDecidedAt)
+    }
+
+    @Test
     fun `refreshAll should skip AI for HOT user`() {
         val user     = testUser()
         val schedule = testSchedule(user, segment = "HOT")

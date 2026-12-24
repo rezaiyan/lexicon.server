@@ -14,6 +14,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath
@@ -32,6 +33,8 @@ class OpenRouterClientTest {
     private val mapper = jacksonObjectMapper()
     private val meterRegistry = SimpleMeterRegistry()
     private val recorded = mutableListOf<Triple<AiOperation, String, AiUsageReport>>()
+
+    private var budgetSpent = false
 
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
@@ -111,7 +114,7 @@ class OpenRouterClientTest {
 
     @Test
     fun `an HTTP error status becomes UpstreamServiceException`() {
-        expectChat().andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE))
+        repeat(2) { expectChat().andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE)) }
 
         assertThrows<UpstreamServiceException> { client.complete("prompt", AiOperation.TRANSLATION) }
         assertEquals(1.0, meterRegistry.counter("ai.requests", "operation", "translation", "outcome", "error").count())
@@ -162,7 +165,7 @@ class OpenRouterClientTest {
         val (operation, model, usage) = recorded.single()
         assertEquals(AiOperation.IMAGE_EXTRACTION, operation)
         assertEquals("anthropic/claude-haiku-4.5", model)
-        assertEquals(AiUsageReport(1200, 340, BigDecimal("0.0029")), usage)
+        assertEquals(AiUsageReport(1200, 340, BigDecimal("0.0029")), usage.copy(latencyMs = null))
     }
 
     @Test
@@ -170,12 +173,12 @@ class OpenRouterClientTest {
         expectChat().andRespond(answer("  "))
 
         assertNull(client.complete("Translate", AiOperation.TRANSLATION))
-        assertEquals(AiUsageReport(null, null, null), recorded.single().third)
+        assertEquals(AiUsageReport(null, null, null), recorded.single().third.copy(latencyMs = null))
     }
 
     @Test
     fun `a failed call records no usage`() {
-        expectChat().andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+        repeat(2) { expectChat().andRespond(withStatus(HttpStatus.BAD_GATEWAY)) }
 
         assertThrows<UpstreamServiceException> { client.complete("Translate", AiOperation.TRANSLATION) }
         assertEquals(emptyList<Any>(), recorded)
@@ -204,6 +207,78 @@ class OpenRouterClientTest {
         server.verify()
     }
 
+    @Test
+    fun `a busy provider is asked once more`() {
+        expectChat().andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS))
+        expectChat().andRespond(answer("Hallo"))
+
+        assertEquals("Hallo", client.complete("Translate", AiOperation.TRANSLATION))
+        server.verify()
+    }
+
+    @Test
+    fun `an answer cut off at the limit is asked for again with twice the room, a list is kept`() {
+        expectChat().andExpect(jsonPath("$.max_tokens").value(1024)).andRespond(cutOff("""{"reply": "Hal"""))
+        expectChat().andExpect(jsonPath("$.max_tokens").value(2048)).andRespond(answer("""{"reply": "Hallo"}"""))
+        expectChat().andRespond(cutOff("Hund,dog"))
+
+        assertEquals("""{"reply": "Hallo"}""", client.chat("s", listOf(user("Hi")), AiOperation.CONVERSATION_TURN))
+        assertEquals("Hund,dog", client.complete("Suggest", AiOperation.SUGGEST_VOCABULARY))
+        server.verify()
+        assertEquals(listOf("length", null, "length"), recorded.map { it.third.finishReason })
+    }
+
+    @Test
+    fun `after repeated failures calls are refused without asking the provider`() {
+        expectChat(times = 5).andRespond(json("""{"error":{"message":"down"}}"""))
+        repeat(5) { assertThrows<UpstreamServiceException> { client.complete("p", AiOperation.TRANSLATION) } }
+
+        // A sixth request would fail the test: the server expects none
+        assertThrows<UpstreamServiceException> { client.complete("p", AiOperation.TRANSLATION) }
+        assertEquals(1.0, meterRegistry.counter("ai.requests", "operation", "translation", "outcome", "blocked").count())
+    }
+
+    @Test
+    fun `requests the provider can't accept don't pause everyone's calls`() {
+        expectChat(times = 5).andRespond(withStatus(HttpStatus.BAD_REQUEST))
+        expectChat().andRespond(answer("Hallo"))
+        repeat(5) { assertThrows<UpstreamServiceException> { client.complete("p", AiOperation.TRANSLATION) } }
+
+        assertEquals("Hallo", client.complete("p", AiOperation.TRANSLATION))
+    }
+
+    @Test
+    fun `nothing is sent once the budget is spent`() {
+        budgetSpent = true
+
+        assertThrows<UpstreamServiceException> { client.complete("p", AiOperation.TRANSLATION) }
+    }
+
+    @Test
+    fun `a conversation turn marks the repeated part for caching and asks for its schema`() {
+        expectChat()
+            .andExpect(jsonPath("$.messages[0].content[0].cache_control.type").value("ephemeral"))
+            .andExpect(jsonPath("$.messages[1].content[0].cache_control").doesNotExist())
+            .andExpect(jsonPath("$.messages[2].content[0].cache_control.type").value("ephemeral"))
+            .andExpect(jsonPath("$.messages[3].content[0].cache_control").doesNotExist())
+            .andExpect(jsonPath("$.session_id").isString)
+            .andExpect(jsonPath("$.response_format.json_schema.strict").value(true))
+            .andExpect(jsonPath("$.response_format.json_schema.schema.required[0]").value("reply"))
+            .andRespond(answer("{}"))
+
+        val history = listOf(user("a"), ChatMessage(ChatMessage.Role.ASSISTANT, "b"), user("c"))
+        client.chat("system", history, AiOperation.CONVERSATION_TURN)
+        server.verify()
+    }
+
+    private fun user(text: String) = ChatMessage(ChatMessage.Role.USER, text)
+
+    private fun cutOff(text: String) = json(
+        mapper.writeValueAsString(
+            mapOf("choices" to listOf(mapOf("message" to mapOf("content" to text), "finish_reason" to "length"))),
+        ),
+    )
+
     private fun client(builder: RestClient.Builder, model: String, judgeModel: String = "") = OpenRouterClient(
         builder,
         AppProperties(
@@ -214,9 +289,10 @@ class OpenRouterClientTest {
         meterRegistry,
         AiCallTracker(fixedClock()),
         { operation, model, usage -> recorded += Triple(operation, model, usage) },
+        { if (budgetSpent) throw UpstreamServiceException("budget") },
     )
 
-    private fun expectChat() = server.expect(requestTo(chatUrl))
+    private fun expectChat(times: Int = 1) = server.expect(ExpectedCount.times(times), requestTo(chatUrl))
 
     private fun answer(text: String) =
         json(mapper.writeValueAsString(mapOf("choices" to listOf(mapOf("message" to mapOf("content" to text))))))

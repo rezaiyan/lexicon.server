@@ -13,7 +13,7 @@ enum class Prompt(val resource: String) {
     DAILY_INSIGHT("daily-insight.v1"),
     TRANSLATE("translate.v1"),
     EXAMPLE_SENTENCE("example-sentence.v1"),
-    SUGGEST_VOCABULARY("suggest-vocabulary.v3"),
+    SUGGEST_VOCABULARY("suggest-vocabulary.v4"),
     NOTIFICATION_ADVICE("notification-advice.v1"),
     COMEBACK_RESCUE("comeback-rescue.v1"),
     COMEBACK_RESCUE_JUDGE("comeback-rescue-judge.v1"),

@@ -62,7 +62,7 @@ spring:
     mcp:
       server:
         enabled: ${MCP_ENABLED:false}
-        name: lexicon
+        name: hamava
         version: 0.1.0
         protocol: STATELESS
         instructions: >-
@@ -125,6 +125,14 @@ app:
     # max_tokens for short answers (insights, reminders, translation, judges). Photo extraction and
     # vocabulary suggestions (8192) and comeback rescue (2048) have their own caps in AiOperation.
     max-tokens: ${OPENROUTER_MAX_TOKENS:1024}
+    # Tried when the main model is down or rate-limited. Blank = none (the voice partner uses `model`).
+    fallback-model: ${OPENROUTER_FALLBACK_MODEL:}
+    # All AI calls stop until midnight UTC once today's cost reaches this, with an admin alert. 0 = no limit.
+    daily-budget-usd: ${AI_DAILY_BUDGET_USD:10}
+
+  conversation:
+    # Days a voice conversation's transcript is kept after its last turn; recap and memory stay. 0 = forever.
+    transcript-retention-days: ${CONVERSATION_TRANSCRIPT_RETENTION_DAYS:90}
 
   apple:
     # Accepted `aud` values for Apple ID tokens (iOS bundle id; add a Services ID if web sign-in ships).
@@ -164,6 +172,7 @@ app:
     window-minutes: ${AI_RATE_LIMIT_WINDOW_MINUTES:5}
     photo-calls: ${AI_RATE_LIMIT_PHOTO_CALLS:20}
     ai-calls: ${AI_RATE_LIMIT_AI_CALLS:50}
+    conversation-per-minute: ${CONVERSATION_RATE_LIMIT_PER_MINUTE:20}
     # Per-IP sign-in (/auth/google, /apple, /ci-token) and /auth/refresh + /auth/logout limits, per minute
     auth-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:20}
     refresh-per-minute: ${REFRESH_RATE_LIMIT_PER_MINUTE:60}
@@ -268,6 +277,7 @@ app:
   # OAuth 2.1 for MCP clients (only active with MCP_ENABLED=true)
   mcp:
     issuer: ${MCP_ISSUER:http://localhost:8080}
+    previous-issuers: ${MCP_PREVIOUS_ISSUERS:}
     signing-key-path: ${MCP_SIGNING_KEY_PATH:./keys/mcp-signing-key.json}
     allowed-origins: ${MCP_ALLOWED_ORIGINS:}
     firebase-web-api-key: ${MCP_FIREBASE_WEB_API_KEY:}

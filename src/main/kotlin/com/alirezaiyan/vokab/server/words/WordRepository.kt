@@ -86,6 +86,7 @@ interface WordRepository : JpaRepository<Word, Long> {
         SELECT w.originalWord FROM Word w
         WHERE w.user = :user AND LOWER(w.targetLanguage) = LOWER(:targetLanguage)
         AND TRIM(w.originalWord) <> ''
+        ORDER BY w.id DESC
     """)
     fun findTermsByUserAndTargetLanguage(user: User, targetLanguage: String): List<String>
 

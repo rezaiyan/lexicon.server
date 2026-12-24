@@ -29,6 +29,7 @@ internal object ConversationPrompts {
         "their life or the last conversation, start from that; otherwise start from the scene. Ask one open " +
         "question.)"
 
+    /** The same for every turn of a session, so the provider can read it from its cache. */
     fun system(brief: PartnerBrief): String = with(brief) {
         """
 You are a warm, curious native $language speaker who loves helping a friend get better at $language.
@@ -67,14 +68,6 @@ Feedback: the learner switched corrections off. Just talk with them; if they ask
 help them briefly and go back to the conversation.
 """.trimStart()
         }
-        val given = if (sessionCorrections.isEmpty()) {
-            ""
-        } else {
-            "Corrections you already gave today (a repeat of one of these is worth naming as a pattern):\n" +
-                sessionCorrections.takeLast(MAX_SESSION_CORRECTIONS).joinToString("\n") {
-                    "- \"${it.original}\" -> \"${it.corrected}\""
-                } + "\n"
-        }
         return """
 How you help (this is your real job, but it must still feel like a conversation, never an exam):
 - Content first: always react to what they said before anything else.
@@ -102,7 +95,7 @@ How you help (this is your real job, but it must still feel like a conversation,
   words or the structure; then two options to choose from; only then the full sentence for them to repeat.
 - If they ask why, explain the rule in simple $language with one example sentence, then go back to the talk.
 - Each learner message may end with a note in brackets from the app, not from the learner: follow it.
-$given""".trimStart()
+""".trimStart()
     }
 
     /**
@@ -124,7 +117,16 @@ $given""".trimStart()
         } else {
             ""
         }
-        "\n\n(Note from the app: $pace$move)"
+        // Here and not in the system prompt, which has to stay the same all session to be read from the cache
+        val given = if (sessionCorrections.isEmpty()) {
+            ""
+        } else {
+            " Corrections you already gave today (a repeat of one of these is worth naming as a pattern): " +
+                sessionCorrections.takeLast(MAX_SESSION_CORRECTIONS).joinToString("; ") {
+                    "\"${it.original}\" -> \"${it.corrected}\""
+                } + "."
+        }
+        "\n\n(Note from the app: $pace$move$given)"
     }
 
     private fun PartnerBrief.lengthRule(): String = when (level) {

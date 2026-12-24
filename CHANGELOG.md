@@ -20,6 +20,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   switches off those of uninstalled apps with `deactivate=true`
 
 ### Changed
+- Word suggestions leave out words the learner has, and are refunded when fewer than half as many come back
+- Voice conversations reuse the provider's prompt cache; equal onboarding, translation and example requests
+  share one stored answer
+- AI calls: one retry when the provider is busy, a pause after repeated failures, answers held to a JSON
+  schema, and a daily budget for everything (`AI_DAILY_BUDGET_USD`, 10 by default)
+- Voice transcripts are deleted after 90 days (`CONVERSATION_TRANSCRIPT_RETENTION_DAYS`)
+- With several servers, only one runs each notification job
 - Re-engagement pushes no longer blame the learner for being away or promise a milestone
 - Learning pushes expire (6 hours, a streak push at the end of the streak day) and replace the previous one
   on the phone instead of piling up
@@ -29,6 +36,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered
 - Review reminders are logged, so their taps count
+- Voice replies are no longer lost when the model's reasoning uses up the token limit
+- The AI's notification advice is read even when it comes in a code fence, and a failed answer is asked for
+  again the next night instead of being stored as the default for a week
+- Only one conversation can be free: starts sent at the same moment no longer all count as the first
+- A retried conversation request waits for the first one instead of paying for a second model call
+- AI models, limits, credit prices and `COMEBACK_RESCUE_SEND_ENABLED` now reach the container from `.env`
 - `STREAK_FORGIVING` and the Android signing keys now reach the container from `.env`
 
 ---

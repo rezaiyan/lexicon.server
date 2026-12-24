@@ -425,6 +425,7 @@ class AiControllerTest {
             nativeLanguage = "English",
             interests = emptyList(),
             count = 50,
+            knownWords = existingKeys,
         )).thenReturn(rawItems)
 
         val request = createSuggestVocabularyRequest()

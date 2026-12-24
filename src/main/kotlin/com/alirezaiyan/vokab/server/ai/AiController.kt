@@ -171,7 +171,10 @@ class AiController(
         val preferences = learnerPreferences(user, request, scope, request.targetLanguage, request.nativeLanguage)
 
         val action = scope.creditAction(preferences.isGuided)
-        val response = creditCharger.charge(user.id, action, refundIf = { it.items.isEmpty() }) {
+        val requested = vocabularySuggestionService.requestedCount(preferences, request.count)
+        val response = creditCharger.charge(
+            user.id, action, refundIf = { vocabularySuggestionService.isShort(it.items.size, requested) },
+        ) {
             vocabularySuggestionService.suggestForUser(
                 userId = user.id,
                 targetLanguage = request.targetLanguage,

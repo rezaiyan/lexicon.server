@@ -34,13 +34,20 @@ internal object ExtractedWordsParser {
         if (start < 0 || end <= start) {
             throw UserFacingException("Failed to read vocabulary from the image. Please try a clearer image.")
         }
+        val json = raw.substring(start, end + 1)
         return try {
-            extractionMapper.readValue(raw.substring(start, end + 1), RawExtractionPayload::class.java).items
+            runCatching { parseItems(json) }
+                // An answer cut off at the token limit ends inside the list: close it and keep the complete items
+                .recoverCatching { parseItems("$json]}") }
+                .getOrThrow()
         } catch (e: JacksonException) {
             logger.warn { "[AI] Unparseable extraction JSON: ${e.originalMessage}" }
             throw UserFacingException("Failed to read vocabulary from the image. Please try a clearer image.")
         }
     }
+
+    private fun parseItems(json: String): List<RawExtractedItem> =
+        extractionMapper.readValue(json, RawExtractionPayload::class.java).items
 
     private fun sanitize(items: List<RawExtractedItem>): List<ExtractedWordItem> {
         val seen = mutableSetOf<Pair<String, String>>()

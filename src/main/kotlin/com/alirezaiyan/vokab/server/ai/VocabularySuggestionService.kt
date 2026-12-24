@@ -1,9 +1,12 @@
 package com.alirezaiyan.vokab.server.ai
 
 import com.alirezaiyan.vokab.server.shared.AppProperties
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import com.alirezaiyan.vokab.server.words.WordService
+import java.time.Duration
 
 private val logger = KotlinLogging.logger {}
 
@@ -21,6 +24,34 @@ class VocabularySuggestionService(
     private val appProperties: AppProperties,
 ) {
 
+    private data class OnboardingKey(
+        val target: String,
+        val level: String,
+        val native: String,
+        val interests: Set<String>,
+    )
+
+    /** Nothing here is personal, so everyone who picks the same options gets the same list. */
+    // shortcut: per server and lost on restart; move to a table when deploys or a second server cost real money
+    private val onboardingLists: Cache<OnboardingKey, SuggestVocabularyResponse> =
+        Caffeine.newBuilder().maximumSize(MAX_ONBOARDING_LISTS).expireAfterWrite(ONBOARDING_LIST_TTL).build()
+
+    /** The stored list for these options, if someone picked them before; costs no model call. */
+    fun storedForOnboarding(
+        targetLanguage: String,
+        currentLevel: String,
+        nativeLanguage: String,
+        interests: List<String>,
+    ): SuggestVocabularyResponse? =
+        onboardingLists.getIfPresent(onboardingKey(targetLanguage, currentLevel, nativeLanguage, interests))
+
+    private fun onboardingKey(target: String, level: String, native: String, interests: List<String>) = OnboardingKey(
+        target.asPromptLabel().lowercase(),
+        level.asPromptLabel().lowercase(),
+        native.asPromptLabel().lowercase(),
+        interests.toPromptLabels().map { it.lowercase() }.toSet(),
+    )
+
     /** Onboarding: no account yet, so only duplicates inside the AI response are removed. */
     fun suggestForOnboarding(
         targetLanguage: String,
@@ -33,7 +64,20 @@ class VocabularySuggestionService(
         nativeLanguage = nativeLanguage.asPromptLabel(),
         interests = interests.toPromptLabels(),
         existingKeys = emptySet(),
-    )
+    ).also {
+        if (!isShort(it.items.size, requestedCount())) {
+            onboardingLists.put(onboardingKey(targetLanguage, currentLevel, nativeLanguage, interests), it)
+        }
+    }
+
+    /** The learner's own number wins over the client's, up to the configured maximum. */
+    fun requestedCount(preferences: LearnerPreferences = LearnerPreferences(), count: Int? = null): Int {
+        val maxCount = appProperties.vocabulary.suggestionCount
+        return (preferences.requestedItemCount ?: count ?: maxCount).coerceAtMost(maxCount)
+    }
+
+    /** Fewer than half of what was asked for: not worth paying for, or showing to the next learner. */
+    fun isShort(received: Int, requested: Int): Boolean = received * 2 < requested
 
     /**
      * Signed-in user: also drops words the user already has. Words store language codes ("de") while
@@ -70,9 +114,7 @@ class VocabularySuggestionService(
         preferences: LearnerPreferences = LearnerPreferences(),
         count: Int? = null,
     ): SuggestVocabularyResponse {
-        // The learner's own number wins over the client's, up to the configured maximum
-        val maxCount = appProperties.vocabulary.suggestionCount
-        val targetCount = (preferences.requestedItemCount ?: count ?: maxCount).coerceAtMost(maxCount)
+        val targetCount = requestedCount(preferences, count)
         val rawItems = aiService.generateVocabularyFromPreferences(
             targetLanguage = targetLanguage,
             currentLevel = currentLevel,
@@ -80,6 +122,7 @@ class VocabularySuggestionService(
             interests = interests,
             preferences = preferences,
             count = targetCount,
+            knownWords = existingKeys,
         )
 
         val items = uniqueNewItems(rawItems, existingKeys).take(targetCount)
@@ -110,5 +153,10 @@ class VocabularySuggestionService(
             val key = item.originalWord.trim().lowercase()
             key.isNotBlank() && key !in existingKeys && seen.add(key)
         }
+    }
+
+    private companion object {
+        const val MAX_ONBOARDING_LISTS = 1_000L
+        val ONBOARDING_LIST_TTL: Duration = Duration.ofDays(30)
     }
 }

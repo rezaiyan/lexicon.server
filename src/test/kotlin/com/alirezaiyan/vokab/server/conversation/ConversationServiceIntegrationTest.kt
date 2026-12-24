@@ -26,7 +26,10 @@ import org.springframework.context.annotation.Primary
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.util.Collections
+import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -35,12 +38,14 @@ import kotlin.test.assertTrue
 
 /** Answers from a queue and records every chat call; unused one-shot methods fail loudly. */
 class FakeConversationAi : AiClient {
-    val calls = mutableListOf<Triple<String, List<ChatMessage>, AiOperation>>()
+    val calls: MutableList<Triple<String, List<ChatMessage>, AiOperation>> = Collections.synchronizedList(mutableListOf())
     val answers = ArrayDeque<String?>()
+    @Volatile var delayMs = 0L
 
     override fun chat(system: String, messages: List<ChatMessage>, operation: AiOperation): String? {
         calls += Triple(system, messages, operation)
-        return answers.removeFirstOrNull()
+        Thread.sleep(delayMs)
+        return synchronized(answers) { answers.removeFirstOrNull() }
     }
 
     override fun complete(prompt: String, operation: AiOperation): String? = error("not used")
@@ -51,6 +56,7 @@ class FakeConversationAi : AiClient {
     fun reset() {
         calls.clear()
         answers.clear()
+        delayMs = 0
     }
 }
 
@@ -75,6 +81,7 @@ class ConversationServiceIntegrationTest {
     @Autowired lateinit var clock: Clock
     @Autowired lateinit var memoryService: LearnerMemoryService
     @Autowired lateinit var credits: CreditService
+    @Autowired lateinit var transcriptCleanup: TranscriptCleanup
 
     private lateinit var user: User
     private lateinit var other: User
@@ -314,7 +321,8 @@ class ConversationServiceIntegrationTest {
         service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-2", "Mit Milch"))
 
         val (system, messages) = ai.calls.last()
-        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
+        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in messages.last().text)
+        assertEquals(ai.calls.first().first, system) // unchanged all session, or the provider can't cache it
         assertTrue("You corrected something out loud last turn" in messages.last().text)
     }
 
@@ -330,7 +338,8 @@ class ConversationServiceIntegrationTest {
 
         assertEquals("Ich möchte", shown.correction?.corrected)
         val (system, messages) = ai.calls.last()
-        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in system, system)
+        assertTrue("\"Ich möchten\" -> \"Ich möchte\"" in messages.last().text)
+        assertEquals(ai.calls.first().first, system) // unchanged all session, or the provider can't cache it
         assertTrue("correct it out loud this time" in messages.last().text)
     }
 
@@ -449,6 +458,71 @@ class ConversationServiceIntegrationTest {
 
         assertTrue(ai.calls.isEmpty())
         assertNull(sessions.findByUserIdAndClientSessionId(user.requireId(), "s-1"))
+    }
+
+    @Test
+    fun `of two conversations started at once only one is free`() {
+        val before = balance()
+        repeat(2) { ai.answers += """{"reply": "Hallo!", "correction": null}""" }
+        ai.delayMs = 300
+
+        listOf("s-a", "s-b").map { id ->
+            CompletableFuture.supplyAsync {
+                service.start(user.requireId(), StartConversationRequest(id, "de", "en"))
+            }
+        }.forEach { it.join() }
+
+        assertEquals(before - BLOCK_COST, balance())
+    }
+
+    @Test
+    fun `a turn retried while the first is running gets the same reply for one model call`() {
+        val session = start()
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        ai.delayMs = 300
+
+        val replies = List(2) {
+            CompletableFuture.supplyAsync {
+                service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
+            }
+        }.map { it.join() }
+
+        assertEquals(replies[0], replies[1])
+        assertEquals(2, ai.calls.size)
+    }
+
+    @Test
+    fun `a long conversation keeps the start of its history for several turns`() {
+        val session = start()
+        val firstLines = (1..26).map { i ->
+            ai.answers += """{"reply": "Antwort $i", "correction": null}"""
+            jdbc.update("UPDATE conversation_sessions SET turns_paid = 99 WHERE id = ?", session.sessionId)
+            service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-$i", "Satz $i"))
+            ai.calls.last().second.first().text
+        }
+
+        assertEquals(listOf(ConversationPrompts.OPENING_CUE, "Satz 9", "Satz 17"), firstLines.distinct())
+    }
+
+    @Test
+    fun `old transcripts are deleted, the session and recent ones stay`() {
+        val (old, recent) = listOf("s-old", "s-new").map { id ->
+            start(id).sessionId.also {
+                ai.answers += """{"reply": "Gern!", "correction": null}"""
+                service.turn(user.requireId(), it, ConversationTurnRequest("t-1", "Einen Kaffee"))
+            }
+        }
+        val stored = sessions.findById(old).orElseThrow()
+        stored.lastTurnAt = Instant.now(clock).minus(Duration.ofDays(91))
+        sessions.save(stored)
+
+        transcriptCleanup.deleteOldTranscripts()
+
+        assertEquals(
+            listOf(recent),
+            jdbc.queryForList("SELECT session_id FROM conversation_turns", Long::class.java),
+        )
+        assertTrue(sessions.existsById(old))
     }
 
     private companion object {

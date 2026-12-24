@@ -95,7 +95,7 @@ class ConversationEvalTest {
         println("PARTNER: ${start.opening.reply}")
         val seen = mutableListOf(ChatMessage(ChatMessage.Role.USER, start.opening.reply))
         repeat(turns) { i ->
-            val line = ai.chat(LEARNER, seen, AiOperation.CONVERSATION_TURN).orEmpty().trim().trim('"')
+            val line = ai.chat(LEARNER, seen, AiOperation.TRANSLATION).orEmpty().trim().trim('"')
             println("LEARNER: $line")
             val reply = service.turn(user.requireId(), start.sessionId, ConversationTurnRequest("$label-$i", line))
             reply.correction?.let {

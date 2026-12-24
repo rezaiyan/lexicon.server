@@ -2,6 +2,7 @@ package com.alirezaiyan.vokab.server.shared
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Configuration
+import java.math.BigDecimal
 
 @Configuration
 @ConfigurationProperties(prefix = "app")
@@ -25,6 +26,7 @@ data class AppProperties(
     var passkey: PasskeyConfig = PasskeyConfig(),
     var streak: StreakConfig = StreakConfig(),
     var links: LinksConfig = LinksConfig(),
+    var conversation: ConversationConfig = ConversationConfig(),
 )
 
 /** Links shared from the app. [baseUrl] is the web app's address; Caddy routes the public pages here. */
@@ -78,6 +80,8 @@ private fun androidOrigin(sha256Fingerprint: String): String {
 data class McpConfig(
     /** Public origin clients reach us at; the issuer of MCP tokens and base of every OAuth URL. */
     var issuer: String = "http://localhost:8080",
+    /** Older public origins that keep working, each under its own name, for apps connected there. */
+    var previousIssuers: List<String> = emptyList(),
     /** RSA JWK (with private part) signing MCP tokens; created on first start. Never the app's JWT key. */
     var signingKeyPath: String = "./keys/mcp-signing-key.json",
     /** Short-lived access tokens; every client also gets a rotating refresh token. */
@@ -127,6 +131,15 @@ data class OpenRouterConfig(
      * (photo extraction, vocabulary lists, rescue copy) have their own, larger cap in `AiOperation`.
      */
     var maxTokens: Int = 1024,
+    /** Model to try when the main one is down or rate-limited; blank = none. The voice partner falls back to [model]. */
+    var fallbackModel: String = "",
+    /** Most all AI calls together may cost per UTC day; past it they fail until midnight. 0 = no limit. */
+    var dailyBudgetUsd: BigDecimal = BigDecimal.TEN,
+)
+
+data class ConversationConfig(
+    /** Days a voice conversation's transcript is kept after its last turn. 0 = forever. */
+    var transcriptRetentionDays: Long = 90,
 )
 
 data class AppleConfig(
@@ -196,6 +209,8 @@ data class RateLimitProperties(
     var windowMinutes: Long = 5,
     var photoCalls: Long = 20,
     var aiCalls: Long = 50,
+    /** Voice conversation calls (start, turn, end) per user per minute. */
+    var conversationPerMinute: Long = 20,
     /** Sign-in attempts (Google, Apple, CI token) per IP per minute. */
     var authPerMinute: Long = 20,
     /** Token refreshes per IP per minute. */

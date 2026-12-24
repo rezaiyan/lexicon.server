@@ -97,11 +97,11 @@ class ConversationConcurrencyTest {
 
         val results = together { service.start(userId, startRequest("s-$it")) }
 
-        // One free, two paid from the 20 credits of a new account, the rest refused before any model call
-        assertEquals(3, results.count { it.isSuccess })
-        assertEquals(7, results.count { it.exceptionOrNull() is InsufficientCreditsException })
-        assertEquals(before - 2 * BLOCK_COST, balance())
-        assertEquals(3, ai.calls.get())
+        // One free, one paid from the 20 credits of a new account, the rest refused before any model call
+        assertEquals(2, results.count { it.isSuccess })
+        assertEquals(8, results.count { it.exceptionOrNull() is InsufficientCreditsException })
+        assertEquals(before - BLOCK_COST, balance())
+        assertEquals(2, ai.calls.get())
     }
 
     @Test
@@ -196,6 +196,6 @@ class ConversationConcurrencyTest {
     private companion object {
         const val EMAIL = "concurrent-talker@gmail.com"
         const val REQUESTS = 10
-        const val BLOCK_COST = 10
+        const val BLOCK_COST = 15
     }
 }

@@ -149,7 +149,7 @@ app:
     # Can be overridden via VOCABULARY_SUGGESTION_COUNT in the environment.
     suggestionCount: ${VOCABULARY_SUGGESTION_COUNT:50}
 
-  # AI credits (see CreditService). Allowances reset monthly per tier and never roll over; the
+  # AI credits, "ava" in the apps (see CreditService). Allowances reset monthly per tier and never roll over; the
   # signup bonus never expires. The app reads costs and allowances from GET /api/v1/credits.
   credits:
     signup-bonus: ${CREDITS_SIGNUP_BONUS:15}
@@ -161,13 +161,13 @@ app:
     study-reward-monthly-limit: ${CREDITS_STUDY_REWARD_LIMIT:12}
     costs:
       # One flat price per source, own words or not; the _GUIDED actions only label the ledger
-      PHOTO_EXTRACTION: ${CREDITS_COST_PHOTO:4}
-      PHOTO_EXTRACTION_GUIDED: ${CREDITS_COST_PHOTO:4}
-      AI_SUGGESTION: ${CREDITS_COST_SUGGESTION:3}
-      AI_SUGGESTION_GUIDED: ${CREDITS_COST_SUGGESTION:3}
+      PHOTO_EXTRACTION: ${CREDITS_COST_PHOTO:3}
+      PHOTO_EXTRACTION_GUIDED: ${CREDITS_COST_PHOTO:3}
+      AI_SUGGESTION: ${CREDITS_COST_SUGGESTION:2}
+      AI_SUGGESTION_GUIDED: ${CREDITS_COST_SUGGESTION:2}
       TEXT_TRANSLATION: ${CREDITS_COST_TRANSLATION:1}
       # A block of voice-conversation turns (ConversationService.TURNS_PER_BLOCK), recap included
-      CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:10}
+      CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:15}
       EXAMPLE_SENTENCE: ${CREDITS_COST_EXAMPLE:1}
 
   # Per-user call limits on the AI endpoints; each limit resets in full every window.

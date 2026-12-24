@@ -63,7 +63,7 @@ class NotificationEventListenersTest {
             pushNotificationService.sendNotificationToUser(
                 userId = 7L,
                 title = "Your invite worked",
-                body = match { "10 AI credits" in it },
+                body = match { "10 ava" in it },
                 data = mapOf("type" to NotificationEventListeners.INVITE_REWARDED_PUSH_TYPE),
                 imageUrl = null,
                 category = NotificationCategory.USER,

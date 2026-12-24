@@ -17,6 +17,27 @@ interface ConversationSessionRepository : JpaRepository<ConversationSession, Lon
 
     fun existsByUserId(userId: Long): Boolean
 
+    fun findFirstByUserIdAndStatusOrderByLastTurnAtDesc(userId: Long, status: ConversationStatus): ConversationSession?
+
+    /**
+     * Conversations the learner talked in and never ended: past continuing ([expired]), or idle since [idle]
+     * with a newer one started meanwhile. None from before [oldest].
+     */
+    @Query(
+        "SELECT s FROM ConversationSession s WHERE s.status = :status AND s.turnsUsed > 0 " +
+            "AND s.lastTurnAt >= :oldest AND (s.lastTurnAt < :expired OR (s.lastTurnAt < :idle AND EXISTS " +
+            "(SELECT n.id FROM ConversationSession n WHERE n.userId = s.userId AND n.id > s.id))) " +
+            "ORDER BY s.lastTurnAt"
+    )
+    @Suppress("LongParameterList") // one per bound of the query
+    fun findAbandoned(
+        status: ConversationStatus,
+        oldest: Instant,
+        expired: Instant,
+        idle: Instant,
+        limit: Limit,
+    ): List<ConversationSession>
+
     /** Paid conversations nobody said anything in, untouched since [before]. */
     @Query(
         "SELECT s FROM ConversationSession s WHERE s.status = :status AND s.turnsUsed = 0 " +

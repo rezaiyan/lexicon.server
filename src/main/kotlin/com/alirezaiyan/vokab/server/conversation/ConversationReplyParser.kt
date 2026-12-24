@@ -12,6 +12,9 @@ internal val conversationMapper = jacksonMapperBuilder()
     .build()
 
 private const val MAX_FIELD = 400
+
+/** Generous: a cut reply is spoken with its last sentence broken off. The model's token cap is the real limit. */
+private const val MAX_REPLY = 1500
 private const val MAX_MISTAKES = 5
 private const val MAX_NEW_WORDS = 8
 private const val MAX_FACTS = 12
@@ -130,7 +133,7 @@ internal object ConversationReplyParser {
             .filterNot { Character.getType(it) == Character.OTHER_SYMBOL.toInt() || it.isSurrogate() }
             .replace(WHITESPACE, " ")
             .trim()
-            .take(MAX_FIELD)
+            .take(MAX_REPLY)
 
     private fun String?.cleanLine(): String? = this?.trim()?.take(MAX_FIELD)?.ifEmpty { null }
 

@@ -38,6 +38,10 @@ A **Spring Boot + Kotlin** backend for a vocabulary learning mobile app. It prov
 - Gradle 8.x (wrapper included — no install needed)
 - PostgreSQL (production) or H2 in-memory (development — default)
 
+### Git hooks
+
+Run `git config core.hooksPath .githooks` once per clone, so `detekt` runs before every push as it does in CI.
+
 ### Quick Start (H2, no database setup)
 
 ```bash

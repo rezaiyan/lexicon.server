@@ -212,6 +212,10 @@ app:
   links:
     base-url: ${LINKS_BASE_URL:https://hamava.alirezaiyan.com}
 
+  # Secret (openssl rand -hex 32) for hashing who already got the one-time benefits when an account is
+  # deleted (see BenefitClaims). Empty = not remembered. Never change it: that forgets everyone.
+  identity-hash-key: ${IDENTITY_HASH_KEY:}
+
   # Invite a friend: credits each of the two gets after the friend's first review. 0 = feature off.
   invites:
     credits: ${INVITE_CREDITS:0}

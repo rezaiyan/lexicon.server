@@ -90,6 +90,7 @@ abstract class AuthServiceTestFixture {
         accountDeletionService = AccountDeletionService(
             userRepository = userRepository,
             userDataPurger = userDataPurger,
+            benefitClaims = mockk(relaxed = true),
             avatarService = avatarService,
             revenueCatClient = revenueCatClient,
             appleTokenClient = appleTokenClient,

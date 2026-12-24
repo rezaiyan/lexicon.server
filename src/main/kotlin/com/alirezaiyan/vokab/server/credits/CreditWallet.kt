@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.ColumnDefault
 import java.time.Instant
 
 /**
@@ -45,6 +46,14 @@ class CreditWallet(
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant,
+
+    /**
+     * Allowance used this period outside this wallet's own ledger: in an earlier account of the same
+     * person, or by the account a subscription moved from.
+     */
+    @ColumnDefault("0") // CreditWalletRepository.insertIfAbsent doesn't name it; H2 (dev) builds its schema from here
+    @Column(name = "carried_use", nullable = false)
+    var carriedUse: Int = 0,
 ) : JpaEntity<Long>() {
     override val id: Long get() = userId
 

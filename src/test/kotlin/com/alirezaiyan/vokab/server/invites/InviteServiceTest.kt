@@ -2,6 +2,7 @@ package com.alirezaiyan.vokab.server.invites
 
 import com.alirezaiyan.vokab.server.credits.CreditService
 import com.alirezaiyan.vokab.server.shared.AppProperties
+import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.UserRepository
 import com.alirezaiyan.vokab.server.user.requireId
@@ -27,6 +28,7 @@ class InviteServiceTest {
     @Autowired lateinit var invites: InviteRepository
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var credits: CreditService
+    @Autowired lateinit var claims: BenefitClaims
     @Autowired lateinit var clock: Clock
 
     private val properties = InviteProperties(credits = 10, maxRewarded = 2)
@@ -36,7 +38,7 @@ class InviteServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = InviteService(codes, invites, users, credits, properties, AppProperties(), clock)
+        service = InviteService(codes, invites, users, credits, claims, properties, AppProperties(), clock)
         inviter = user("inviter", age = Duration.ofDays(100))
         code = requireNotNull(service.overview(inviter.requireId()).url).substringAfterLast('/')
     }
@@ -102,7 +104,7 @@ class InviteServiceTest {
 
     @Test
     fun `with no credits set invites are off`() {
-        val off = InviteService(codes, invites, users, credits, InviteProperties(), AppProperties(), clock)
+        val off = InviteService(codes, invites, users, credits, claims, InviteProperties(), AppProperties(), clock)
         val friend = user("friend")
 
         assertFalse(off.overview(inviter.requireId()).enabled)

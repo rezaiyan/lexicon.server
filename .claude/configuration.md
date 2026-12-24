@@ -24,6 +24,7 @@ All secrets + env-specific values injected via env vars. Without `DATABASE_URL` 
 
 | Env Var | Default | Description |
 |---|---|---|
+| `IDENTITY_HASH_KEY` | — | Secret for the hashed benefit claims kept after an account deletion (`BenefitClaims`). Unset = off; never change it |
 | `PORT` | `8080` | HTTP server port |
 | `JWT_EXPIRATION_MS` | `900000` | Access token TTL (15 min; docker-compose uses 1h for now) |
 | `JWT_REFRESH_FAMILY_MAX_AGE_MS` | `15552000000` | Absolute session length (180 days), however often it refreshes |

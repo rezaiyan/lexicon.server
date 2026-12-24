@@ -45,6 +45,13 @@ data class SubscriptionBillingIssue(
     override val occurredAt: Instant,
 ) : SubscriptionChange
 
+/** A restore moved a subscription between accounts; both are already re-synced. */
+data class SubscriptionTransferred(
+    val fromUserIds: List<Long>,
+    val toUserIds: List<Long>,
+    override val occurredAt: Instant,
+) : DomainEvent
+
 /** Google Play pause scheduled or started; the subscription resumes on its own at [resumesAt]. */
 data class SubscriptionPaused(
     override val userId: Long,

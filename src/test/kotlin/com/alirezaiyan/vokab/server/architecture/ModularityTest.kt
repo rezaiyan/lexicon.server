@@ -26,10 +26,11 @@ class ModularityTest {
         // and, for practice nudges, when Word Rush and Listening were last used (read-only queries)
         "analytics" to setOf("listening", "subscription", "user", "wordrush", "words"),
         "auth" to setOf("admin", "notification", "subscription", "user"),
-        // Voice partner: model calls go through ai and are paid in credits; due words seed the conversation
-        "conversation" to setOf("ai", "credits", "words"),
-        // Reads the access level to size the monthly allowance
-        "credits" to setOf("subscription"),
+        // Voice partner: model calls go through ai and are paid in credits; due words seed the conversation;
+        // whether the free one was used in an earlier account comes from user
+        "conversation" to setOf("ai", "credits", "user", "words"),
+        // Reads the access level to size the monthly allowance, and what an earlier account already received
+        "credits" to setOf("subscription", "user"),
         "email" to setOf(),
         // Pays both sides in credits after the friend's first review (an analytics event)
         "invites" to setOf("analytics", "credits", "user"),

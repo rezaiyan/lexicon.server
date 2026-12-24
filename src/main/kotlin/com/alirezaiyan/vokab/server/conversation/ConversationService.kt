@@ -10,6 +10,7 @@ import com.alirezaiyan.vokab.server.credits.CreditSpend
 import com.alirezaiyan.vokab.server.shared.ConversationBlockUsedUpException
 import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
+import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.words.WordQueryService
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
@@ -35,6 +36,7 @@ private val logger = KotlinLogging.logger {}
  * so requests sent at the same time are handled one after another.
  */
 @Service
+@Suppress("LongParameterList") // Spring-injected collaborators
 class ConversationService(
     private val sessionRepository: ConversationSessionRepository,
     private val turnRepository: ConversationTurnRepository,
@@ -43,6 +45,7 @@ class ConversationService(
     private val wordQueryService: WordQueryService,
     private val creditCharger: CreditCharger,
     private val leases: ConversationLeases,
+    private val benefitClaims: BenefitClaims,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
@@ -114,8 +117,9 @@ class ConversationService(
         return session.toStartResponse()
     }
 
-    /** True until the learner's first conversation has started: that one costs no credits. */
-    fun isFirstConversation(userId: Long): Boolean = !sessionRepository.existsByUserId(userId)
+    /** True until the learner's first conversation, in any account of theirs, has started: that one costs no credits. */
+    fun isFirstConversation(userId: Long): Boolean =
+        !sessionRepository.existsByUserId(userId) && benefitClaims.of(userId)?.conversationUsed != true
 
     fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
         owned(userId, sessionId)

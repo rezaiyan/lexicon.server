@@ -36,7 +36,10 @@ private val logger = KotlinLogging.logger {}
  * so requests sent at the same time are handled one after another.
  */
 @Service
-@Suppress("LongParameterList") // Spring-injected collaborators
+@Suppress(
+    "LongParameterList", // Spring-injected collaborators
+    "TooManyFunctions", // one small step each of start, turn and end
+)
 class ConversationService(
     private val sessionRepository: ConversationSessionRepository,
     private val turnRepository: ConversationTurnRepository,
@@ -214,7 +217,8 @@ class ConversationService(
         val memory = memoryService.load(userId, session.language)
         // Reviewed even with the recap off: it is also how the partner remembers the learner.
         val review = if (turns.isNotEmpty()) reviewFor(session, turns, memory) else null
-        if (review == null && turns.isNotEmpty() && session.optRecap && !giveUp) {
+        val recapFailed = review == null && turns.isNotEmpty() && session.optRecap
+        if (recapFailed && !giveUp) {
             throw UpstreamServiceException("Conversation recap could not be written")
         }
         val recap = review?.recap?.takeIf { session.optRecap }

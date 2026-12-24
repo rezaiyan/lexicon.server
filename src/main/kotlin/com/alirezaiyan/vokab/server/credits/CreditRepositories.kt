@@ -47,6 +47,12 @@ interface CreditWalletRepository : JpaRepository<CreditWallet, Long> {
 interface CreditTransactionRepository : JpaRepository<CreditTransaction, Long> {
     fun existsByReferenceId(referenceId: Long): Boolean
 
+    fun findByUserIdAndTypeAndCreatedAtGreaterThanEqual(
+        userId: Long,
+        type: CreditTransactionType,
+        since: Instant,
+    ): List<CreditTransaction>
+
     /** Net allowance movement of the given ledger types since [since] (negative = consumed). */
     @Query(
         "SELECT COALESCE(SUM(t.allowanceDelta), 0) FROM CreditTransaction t " +

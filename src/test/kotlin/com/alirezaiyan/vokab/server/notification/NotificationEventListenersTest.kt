@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.analytics.NotificationOpenedEvent
+import com.alirezaiyan.vokab.server.invites.InviteRewarded
 import com.alirezaiyan.vokab.server.subscription.Activation
 import com.alirezaiyan.vokab.server.subscription.SubscriptionActivated
 import com.alirezaiyan.vokab.server.subscription.SubscriptionBillingIssue
@@ -48,6 +49,24 @@ class NotificationEventListenersTest {
                 data = mapOf("type" to NotificationEventListeners.BILLING_ISSUE_PUSH_TYPE),
                 imageUrl = null,
                 category = NotificationCategory.SYSTEM,
+            )
+        }
+    }
+
+    @Test
+    fun `an invite reward tells the inviter how much they got`() {
+        every { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any()) } returns emptyList()
+
+        listeners.on(InviteRewarded(inviterId = 7L, credits = 10, occurredAt = AT))
+
+        verify(exactly = 1) {
+            pushNotificationService.sendNotificationToUser(
+                userId = 7L,
+                title = "Your invite worked",
+                body = match { "10 AI credits" in it },
+                data = mapOf("type" to NotificationEventListeners.INVITE_REWARDED_PUSH_TYPE),
+                imageUrl = null,
+                category = NotificationCategory.USER,
             )
         }
     }

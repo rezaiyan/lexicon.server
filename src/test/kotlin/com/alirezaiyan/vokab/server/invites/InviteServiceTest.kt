@@ -2,6 +2,8 @@ package com.alirezaiyan.vokab.server.invites
 
 import com.alirezaiyan.vokab.server.credits.CreditService
 import com.alirezaiyan.vokab.server.shared.AppProperties
+import com.alirezaiyan.vokab.server.shared.DomainEvent
+import com.alirezaiyan.vokab.server.shared.DomainEventPublisher
 import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.UserRepository
@@ -32,13 +34,19 @@ class InviteServiceTest {
     @Autowired lateinit var clock: Clock
 
     private val properties = InviteProperties(credits = 10, maxRewarded = 2)
+    private val published = mutableListOf<DomainEvent>()
+    private val publisher = object : DomainEventPublisher {
+        override fun publish(event: DomainEvent) {
+            published += event
+        }
+    }
     private lateinit var service: InviteService
     private lateinit var inviter: User
     private lateinit var code: String
 
     @BeforeEach
     fun setUp() {
-        service = InviteService(codes, invites, users, credits, claims, properties, AppProperties(), clock)
+        service = InviteService(codes, invites, users, credits, claims, properties, AppProperties(), publisher, clock)
         inviter = user("inviter", age = Duration.ofDays(100))
         code = requireNotNull(service.overview(inviter.requireId()).url).substringAfterLast('/')
     }
@@ -67,6 +75,11 @@ class InviteServiceTest {
         assertEquals(before + 10, bonus(inviter))
         assertEquals(friendBefore + 10, bonus(friend))
         assertEquals(1, service.overview(inviter.requireId()).rewarded)
+        assertEquals(
+            listOf(inviter.requireId() to 10),
+            published.filterIsInstance<InviteRewarded>().map { it.inviterId to it.credits },
+            "the inviter is told once",
+        )
     }
 
     @Test
@@ -104,7 +117,7 @@ class InviteServiceTest {
 
     @Test
     fun `with no credits set invites are off`() {
-        val off = InviteService(codes, invites, users, credits, claims, InviteProperties(), AppProperties(), clock)
+        val off = InviteService(codes, invites, users, credits, claims, InviteProperties(), AppProperties(), publisher, clock)
         val friend = user("friend")
 
         assertFalse(off.overview(inviter.requireId()).enabled)

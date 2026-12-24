@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.analytics.NotificationOpenedEvent
+import com.alirezaiyan.vokab.server.invites.InviteRewarded
 import com.alirezaiyan.vokab.server.subscription.SubscriptionBillingIssue
 import com.alirezaiyan.vokab.server.subscription.SubscriptionChange
 import org.springframework.modulith.events.ApplicationModuleListener
@@ -32,6 +33,19 @@ class NotificationEventListeners(
         )
     }
 
+    /** The friend is in the app and sees the credits; the inviter would not know. */
+    @ApplicationModuleListener
+    fun on(event: InviteRewarded) {
+        val texts = pushLanguage.textsFor(event.inviterId)
+        pushNotificationService.sendNotificationToUser(
+            userId = event.inviterId,
+            title = texts["invite.rewarded.title"],
+            body = texts["invite.rewarded.body", event.credits],
+            data = mapOf("type" to INVITE_REWARDED_PUSH_TYPE),
+            category = NotificationCategory.USER,
+        )
+    }
+
     /**
      * Any subscription change from a store webhook: tell the user's devices to refetch it. The push
      * carries no subscription data; the app reads the authoritative state from the API.
@@ -44,5 +58,6 @@ class NotificationEventListeners(
     companion object {
         const val SUBSCRIPTION_UPDATED_PUSH_TYPE = "subscription_updated"
         const val BILLING_ISSUE_PUSH_TYPE = "billing_issue"
+        const val INVITE_REWARDED_PUSH_TYPE = "invite_rewarded"
     }
 }

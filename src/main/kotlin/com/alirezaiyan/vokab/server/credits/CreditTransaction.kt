@@ -61,6 +61,9 @@ enum class CreditTransactionType {
 
     /** Someone joined through an invite: the inviter and the friend each get one. */
     INVITE_BONUS,
+
+    /** A day with a finished review round ([StudyCredits]). */
+    STUDY_REWARD,
     SPEND,
     REFUND,
 }

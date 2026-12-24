@@ -16,6 +16,10 @@ data class CreditProperties(
     var freeMonthlyAllowance: Int = 5,
     var trialMonthlyAllowance: Int = 30,
     var premiumMonthlyAllowance: Int = 300,
+    /** Bonus credits for a day with a finished review round; 0 switches it off. */
+    var studyReward: Int = 1,
+    /** Most credits studying earns in a calendar month. */
+    var studyRewardMonthlyLimit: Int = 12,
     var costs: Map<CreditAction, Int> = mapOf(
         CreditAction.PHOTO_EXTRACTION to 4,
         CreditAction.PHOTO_EXTRACTION_GUIDED to 4,
@@ -41,6 +45,7 @@ data class CreditProperties(
         check(costs.values.all { it >= 0 }) { "app.credits.costs must not be negative: $costs" }
         val grants = listOf(signupBonus, freeMonthlyAllowance, trialMonthlyAllowance, premiumMonthlyAllowance)
         check(grants.all { it >= 0 }) { "app.credits allowances and bonus must not be negative" }
+        check(studyReward >= 0 && studyRewardMonthlyLimit >= 0) { "app.credits study reward must not be negative" }
     }
 }
 

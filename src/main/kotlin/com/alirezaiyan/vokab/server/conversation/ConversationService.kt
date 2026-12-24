@@ -29,6 +29,9 @@ private val logger = KotlinLogging.logger {}
  *
  * Paid in credit blocks of [TURNS_PER_BLOCK] turns: starting buys the first, and a turn past the
  * paid ones needs the learner's yes (`extendBlock`). A block whose reply fails is refunded.
+ *
+ * Everything that calls the model or spends credits runs inside a lease (see [ConversationLeases]),
+ * so requests sent at the same time are handled one after another.
  */
 @Service
 class ConversationService(
@@ -38,15 +41,19 @@ class ConversationService(
     private val aiClient: AiClient,
     private val wordQueryService: WordQueryService,
     private val creditCharger: CreditCharger,
+    private val leases: ConversationLeases,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager,
 ) {
     private val writeTx = TransactionTemplate(transactionManager)
 
-    fun start(userId: Long, request: StartConversationRequest): StartConversationResponse {
-        sessionRepository.findByUserIdAndClientSessionId(userId, request.clientSessionId)
-            ?.let { return it.toStartResponse() }
+    fun start(userId: Long, request: StartConversationRequest): StartConversationResponse =
+        leases.forStart(userId) {
+            sessionRepository.findByUserIdAndClientSessionId(userId, request.clientSessionId)?.toStartResponse()
+                ?: open(userId, request)
+        }
 
+    private fun open(userId: Long, request: StartConversationRequest): StartConversationResponse {
         val language = ConversationInput.languageCode(request.language)
         val nativeLanguage = ConversationInput.languageCode(request.nativeLanguage)
         val level = ConversationInput.level(request.level)
@@ -62,7 +69,7 @@ class ConversationService(
             sessionCorrections = emptyList(),
             turnsSinceCorrection = null,
         )
-        val open = {
+        val create = {
             val opening = reply(
                 ConversationPrompts.system(brief),
                 listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
@@ -90,11 +97,10 @@ class ConversationService(
             }
         }
         // The first conversation ever is free, so free users can try the partner before paying for it.
-        // shortcut: two first starts racing can both be free; the app starts one conversation at a time
         val session = if (isFirstConversation(userId)) {
-            open()
+            create()
         } else {
-            creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) { open() }
+            creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) { create() }
         }
         logger.info {
             "Conversation ${session.id} started: userId=$userId, language=$language, scenario=${request.scenario}"
@@ -106,12 +112,16 @@ class ConversationService(
     fun isFirstConversation(userId: Long): Boolean = !sessionRepository.existsByUserId(userId)
 
     fun turn(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
+        owned(userId, sessionId)
+        return leases.forSession(sessionId) { answer(userId, sessionId, request) }
+    }
+
+    private fun answer(userId: Long, sessionId: Long, request: ConversationTurnRequest): PartnerReplyDto {
         val session = owned(userId, sessionId)
         turnRepository.findBySessionIdAndClientTurnId(sessionId, request.clientTurnId)
             ?.let { return it.toReply().copy(turnsLeft = session.turnsLeft()) }
-        requireActive(session)
+        if (!session.isActiveAt(Instant.now(clock))) throw ConversationExpiredException()
 
-        // shortcut: two turns racing for the last paid slot can both pass; the app sends one turn at a time
         if (session.turnsLeft() > 0) return exchange(session, request, newTurns = 0)
         if (!request.extendBlock) throw ConversationBlockUsedUpException()
         return creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) {
@@ -143,8 +153,11 @@ class ConversationService(
             ?: answer
 
         return write {
-            val fresh = sessionRepository.findById(sessionId).orElseThrow()
+            val fresh = checkNotNull(sessionRepository.findForUpdate(sessionId)) { "Conversation $sessionId is gone" }
             fresh.turnsPaid += newTurns
+            // The lease already keeps others out; this holds even if it ran out while the model answered
+            if (fresh.status != ConversationStatus.ACTIVE) throw ConversationExpiredException()
+            if (fresh.turnsLeft() == 0) throw ConversationBlockUsedUpException()
             fresh.turnsUsed += 1
             fresh.lastTurnAt = Instant.now(clock)
             turnRepository.save(
@@ -164,6 +177,12 @@ class ConversationService(
 
     /** Ends the session; idempotent. The recap is best effort: a failed one leaves it null. */
     fun end(userId: Long, sessionId: Long): EndConversationResponse {
+        val session = owned(userId, sessionId)
+        if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
+        return leases.forSession(sessionId) { close(userId, sessionId) }
+    }
+
+    private fun close(userId: Long, sessionId: Long): EndConversationResponse {
         val session = owned(userId, sessionId)
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
 
@@ -213,29 +232,10 @@ class ConversationService(
             ?.let(ConversationReplyParser::parseReview)
     }.onFailure { logger.warn(it) { "Review of conversation ${session.id} failed" } }.getOrNull()
 
-    /** Opening cue and reply, then the latest exchanges; always starts with a user message. */
-    private fun historyMessages(session: ConversationSession, turns: List<ConversationTurn>): List<ChatMessage> {
-        val opening = listOf(
-            ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE),
-            ChatMessage(ChatMessage.Role.ASSISTANT, session.opening),
-        )
-        val recent = turns.takeLast(HISTORY_EXCHANGES).flatMap {
-            listOf(ChatMessage(ChatMessage.Role.USER, it.userText), ChatMessage(ChatMessage.Role.ASSISTANT, it.reply))
-        }
-        return if (turns.size <= HISTORY_EXCHANGES) opening + recent else recent
-    }
-
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
     private fun owned(userId: Long, sessionId: Long): ConversationSession =
         sessionRepository.findByIdAndUserId(sessionId, userId) ?: throw NoSuchElementException("Conversation not found")
-
-    private fun requireActive(session: ConversationSession) {
-        val idleSince = Instant.now(clock).minus(IDLE_TIMEOUT)
-        if (session.status != ConversationStatus.ACTIVE || session.lastTurnAt.isBefore(idleSince)) {
-            throw ConversationExpiredException()
-        }
-    }
 
     /** The learner's due words in [language], cleaned for the prompt. */
     private fun focusWords(userId: Long, language: String): List<String> =
@@ -282,11 +282,26 @@ class ConversationService(
     }
 }
 
+/** Opening cue and reply, then the latest exchanges; always starts with a user message. */
+private fun historyMessages(session: ConversationSession, turns: List<ConversationTurn>): List<ChatMessage> {
+    val opening = listOf(
+        ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE),
+        ChatMessage(ChatMessage.Role.ASSISTANT, session.opening),
+    )
+    val recent = turns.takeLast(ConversationService.HISTORY_EXCHANGES).flatMap {
+        listOf(ChatMessage(ChatMessage.Role.USER, it.userText), ChatMessage(ChatMessage.Role.ASSISTANT, it.reply))
+    }
+    return if (turns.size <= ConversationService.HISTORY_EXCHANGES) opening + recent else recent
+}
+
 private fun String.normalized() = lowercase().filter { it.isLetterOrDigit() }
 
 private fun String.sameLineAs(other: String): Boolean = normalized() == other.normalized()
 
 private fun ConversationSession.focusWordList(): List<String> = conversationMapper.readValue(focusWords)
+
+private fun ConversationSession.isActiveAt(now: Instant): Boolean =
+    status == ConversationStatus.ACTIVE && !lastTurnAt.isBefore(now.minus(ConversationService.IDLE_TIMEOUT))
 
 private fun ConversationSession.turnsLeft(): Int = (turnsPaid - turnsUsed).coerceAtLeast(0)
 

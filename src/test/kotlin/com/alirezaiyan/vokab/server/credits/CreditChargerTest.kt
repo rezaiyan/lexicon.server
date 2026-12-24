@@ -14,7 +14,8 @@ class CreditChargerTest {
     private val spend = CreditSpend(transactionId = 1, userId = 9, cost = 3)
     private val creditService = mockk<CreditService> {
         every { spend(9, CreditAction.PHOTO_EXTRACTION) } returns spend
-        every { refund(any()) } just runs
+        every { refund(any(), any()) } just runs
+        every { settle(any()) } just runs
     }
     private val charger = CreditCharger(creditService)
 
@@ -23,7 +24,16 @@ class CreditChargerTest {
         val result = charger.charge(9, CreditAction.PHOTO_EXTRACTION) { "words" }
 
         assertEquals("words", result)
-        verify(exactly = 0) { creditService.refund(any()) }
+        verify(exactly = 0) { creditService.refund(any(), any()) }
+        verify(exactly = 1) { creditService.settle(spend) }
+    }
+
+    @Test
+    fun `a failing settle never costs the answer`() {
+        every { creditService.settle(any()) } throws RuntimeException("db down")
+
+        assertEquals("words", charger.charge(9, CreditAction.PHOTO_EXTRACTION) { "words" })
+        verify(exactly = 0) { creditService.refund(any(), any()) }
     }
 
     @Test
@@ -33,7 +43,7 @@ class CreditChargerTest {
         }
 
         assertEquals("AI down", error.message)
-        verify(exactly = 1) { creditService.refund(spend) }
+        verify(exactly = 1) { creditService.refund(spend.userId, spend.transactionId) }
     }
 
     @Test
@@ -41,12 +51,12 @@ class CreditChargerTest {
         val result = charger.charge(9, CreditAction.PHOTO_EXTRACTION, refundIf = { it.isEmpty() }) { emptyList<String>() }
 
         assertEquals(emptyList<String>(), result)
-        verify(exactly = 1) { creditService.refund(spend) }
+        verify(exactly = 1) { creditService.refund(spend.userId, spend.transactionId) }
     }
 
     @Test
     fun `a failing refund never masks the work's own error`() {
-        every { creditService.refund(any()) } throws RuntimeException("db down")
+        every { creditService.refund(any(), any()) } throws RuntimeException("db down")
 
         val error = assertThrows<IllegalStateException> {
             charger.charge(9, CreditAction.PHOTO_EXTRACTION) { error("AI down") }
@@ -71,6 +81,6 @@ class CreditChargerTest {
 
         charger.charge(9, CreditAction.TEXT_TRANSLATION, refundIf = { true }) { "ok" }
 
-        verify(exactly = 0) { creditService.refund(any()) }
+        verify(exactly = 0) { creditService.refund(any(), any()) }
     }
 }

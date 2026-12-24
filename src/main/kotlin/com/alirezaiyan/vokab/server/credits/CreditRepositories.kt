@@ -47,6 +47,12 @@ interface CreditWalletRepository : JpaRepository<CreditWallet, Long> {
 interface CreditTransactionRepository : JpaRepository<CreditTransaction, Long> {
     fun existsByReferenceId(referenceId: Long): Boolean
 
+    fun findByUserIdAndTypeAndCreatedAtGreaterThanEqual(
+        userId: Long,
+        type: CreditTransactionType,
+        since: Instant,
+    ): List<CreditTransaction>
+
     /** Net allowance movement of the given ledger types since [since] (negative = consumed). */
     @Query(
         "SELECT COALESCE(SUM(t.allowanceDelta), 0) FROM CreditTransaction t " +
@@ -54,3 +60,10 @@ interface CreditTransactionRepository : JpaRepository<CreditTransaction, Long> {
     )
     fun sumAllowanceDeltaSince(userId: Long, types: Collection<CreditTransactionType>, since: Instant): Long
 }
+
+/** Allowance a user spent since [since], refunds taken off. */
+fun CreditTransactionRepository.allowanceUsedSince(userId: Long, since: Instant): Int =
+    -sumAllowanceDeltaSince(userId, USAGE_TYPES, since).coerceAtMost(0L).toInt()
+
+/** Ledger rows that reflect actual use of the allowance (spends and their refunds). */
+private val USAGE_TYPES = listOf(CreditTransactionType.SPEND, CreditTransactionType.REFUND)

@@ -33,6 +33,10 @@ internal val PUBLIC_PATHS = listOf(
     "/api/v1/version",
     "/api/v1/users/feature-flags",
     "/api/v1/onboarding/**",
+    // Links shared from the app: a word list, an invite (SharedListController, InviteController)
+    "/api/v1/shared-lists/*",
+    "/l/*",
+    "/i/*",
     "/h2-console/**",
     // Admin dashboard page and its sign-in; the data endpoints stay behind ROLE_ADMIN
     "/admin-ui/**",

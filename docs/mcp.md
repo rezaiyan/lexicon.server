@@ -1,15 +1,22 @@
 # MCP server: developer guide
 
-Lexicon exposes a learner's own words and progress to AI apps (Claude, Claude Code, ChatGPT, …) over the
+Hamava (formerly Lexicon) exposes a learner's own words and progress to AI apps (Claude, Claude Code, ChatGPT, …) over the
 [Model Context Protocol](https://modelcontextprotocol.io). The learner signs in with the Google account they
 use in the app, ticks what the AI app may do, and the app then calls tools on `POST /mcp`.
 
-- User guide: https://alirezaiyan.com/lexicon/ai (source in the `alirezaiyan.com` repo, `src/app/lexicon/ai`)
+- User guide: https://alirezaiyan.com/hamava/mcp (source in the `alirezaiyan.com` repo, `src/app/hamava/mcp`)
 - History and decisions: `Lexicon/.claude/plans/2026-10-14-lexicon-server-mcp.md`
 - Code: `src/main/kotlin/com/alirezaiyan/vokab/server/mcp/`
 
-**Status (2026-10-14):** built and deployed, **off in production** (`MCP_ENABLED` unset). See
-[Enabling in production](#enabling-in-production).
+**Status:** on in production since 2026-10-15, at `https://hamava.alirezaiyan.com/mcp`.
+
+## Two addresses
+
+`https://lexicon.alirezaiyan.com/mcp` (the address before the rename) keeps working for apps connected there.
+`McpIssuers` makes each address a complete authorization server under its own name: metadata, `iss`, audience,
+sign-in and Firebase auth domain all follow the host of the request. MCP clients check that these names match the
+address they were given, so a redirect or a shared issuer would break them. Tokens from either address work on both.
+Below, `<issuer>` is the address the request came in on.
 
 ## Ground rules
 
@@ -53,9 +60,9 @@ Three chains in `McpAuthorizationServerConfig`, all present only when `spring.ai
 
 Filters on the `/mcp` chain, in order:
 
-1. `McpOriginFilter`: if an `Origin` header is present it must be our issuer or listed in `MCP_ALLOWED_ORIGINS`,
+1. `McpOriginFilter`: if an `Origin` header is present it must be one of our addresses or listed in `MCP_ALLOWED_ORIGINS`,
    else 403 (DNS-rebinding guard). Native and server-side clients send no Origin and pass.
-2. Bearer token validation: our own MCP signing key (never the app's JWT key), our issuer, audience
+2. Bearer token validation: our own MCP signing key (never the app's JWT key), one of our issuers, audience
    `<issuer>/mcp`, and the grant must still exist in `oauth2_authorization` (so disconnect is immediate).
 3. `McpScopeFilter`: for `tools/call`, looks up the tool's scope in `McpScopes.BY_TOOL`. Missing scope → 403 with
    `WWW-Authenticate: Bearer error="insufficient_scope", scope="…"` so the client can ask the user again (step-up).
@@ -76,13 +83,13 @@ and `McpRegisteredClients.kt`):
 | Dynamic Client Registration (deprecated, kept for older clients) | Our own `POST /oauth/register` (SAS 1.x has no open RFC 7591 endpoint). Public clients only, PKCE required. |
 | Redirect URIs | https, or http on loopback only (`McpRedirectUris`). |
 | Refresh tokens for public clients | SAS refuses these. `PublicClientRefreshAuthentication` + `McpRefreshTokenGenerator` add them; every refresh rotates the token. |
-| `resource` (RFC 8707) | `McpResourceParameter`: must be `<issuer>/mcp` on authorize and token requests, else `invalid_target`. |
+| `resource` (RFC 8707) | `McpResourceParameter`: must be `/mcp` on one of our addresses on authorize and token requests, else `invalid_target`. |
 | `iss` in the authorization response (RFC 9207) | `McpAuthorizationResponses`. |
 | `client_id` claim (RFC 9068) | Token customizer; used by the rate limit and the audit log. |
 | Connection pool safety | SAS's JDBC authorization/consent services look up the client while reading a row (a second connection inside the first). `TransactionalAuthorizationService`/`...ConsentService` run each call in one transaction so the lookup reuses it. Without this, concurrent `/mcp` calls deadlocked the pool and froze production (2026-10-15); `McpConcurrentCallsTest` guards it. |
 | Consent | Our own page (`McpConsentPage`): app name, where it returns to, who publishes it, one checkbox per scope. No JavaScript, strict CSP. |
 
-Sign-in (`/oauth/login`) is Google via the Firebase JS SDK and only accepts existing Lexicon accounts. Apple-only
+Sign-in (`/oauth/login`) is Google via the Firebase JS SDK and only accepts existing Hamava accounts. Apple-only
 accounts can't connect yet.
 
 ## Scopes and tools
@@ -109,7 +116,7 @@ unticked on the consent screen.
    @McpTool(
        name = "list_tags",
        description = "List the learner's tags with how many words each has.",
-       title = "List my Lexicon tags",
+       title = "List my Hamava tags",
        annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
        generateOutputSchema = true,
    )
@@ -154,10 +161,11 @@ unticked on the consent screen.
 | Env var | Default | Notes |
 |---|---|---|
 | `MCP_ENABLED` | `false` | Turns on `/mcp`, the OAuth endpoints and all MCP beans. |
-| `MCP_ISSUER` | `http://localhost:8080` | Public origin. Token issuer, base of every OAuth URL, and audience is `<issuer>/mcp`. |
+| `MCP_ISSUER` | `http://localhost:8080` | Main public origin. Token issuer, base of every OAuth URL, and audience is `<issuer>/mcp`. Production: `https://hamava.alirezaiyan.com`. |
+| `MCP_PREVIOUS_ISSUERS` | empty | Older origins that keep working, comma-separated. Production: `https://lexicon.alirezaiyan.com`. Removing one disconnects the apps that use it. |
 | `MCP_SIGNING_KEY_PATH` | `./keys/mcp-signing-key.json` | RSA JWK, created on first start. Must persist across deploys or every connection breaks. |
 | `MCP_ALLOWED_ORIGINS` | empty | Extra browser origins allowed to call `/mcp`. |
-| `MCP_FIREBASE_WEB_API_KEY`, `MCP_FIREBASE_AUTH_DOMAIN`, `MCP_FIREBASE_PROJECT_ID` | empty | Public Firebase web config for the sign-in page. |
+| `MCP_FIREBASE_WEB_API_KEY`, `MCP_FIREBASE_AUTH_DOMAIN`, `MCP_FIREBASE_PROJECT_ID` | empty | Public Firebase web config for the sign-in page. An auth domain that is one of our own addresses is swapped for the one the page is opened on. |
 
 Token lifetimes (`app.mcp.access-token-minutes` = 60, `app.mcp.refresh-token-days` = 30) live in `AppProperties.McpConfig`.
 
@@ -165,8 +173,8 @@ Token lifetimes (`app.mcp.access-token-minutes` = 60, `app.mcp.refresh-token-day
 
 ```bash
 JAVA_HOME=$(/usr/libexec/java_home -v 21) MCP_ENABLED=true ./scripts/start-dev.sh
-claude mcp add --transport http lexicon-local http://localhost:8080/mcp
-# then /mcp in Claude Code → lexicon-local → sign in
+claude mcp add --transport http hamava-local http://localhost:8080/mcp
+# then /mcp in Claude Code → hamava-local → sign in
 ```
 
 The Firebase variables must be set for the sign-in page to work. For quick tool checks the MCP Inspector
@@ -207,7 +215,7 @@ docker compose up -d app                                            # recreates 
 
 Use `docker compose up -d`, not `ali restart server`: `docker compose restart` keeps the old environment.
 
-**Off** removes `/mcp`, all OAuth endpoints, the MCP beans and the nightly cleanup, so connected apps can no longer reach Lexicon.
+**Off** removes `/mcp`, all OAuth endpoints, the MCP beans and the nightly cleanup, so connected apps can no longer reach Hamava.
 Grants stay in the database, so turning it back on reconnects everyone whose refresh token hasn't expired.
 To cut every app off for good, also `DELETE FROM oauth2_authorization;`.
 `/api/v1/mcp/connections` stays up either way, so learners can still see and disconnect apps.
@@ -216,12 +224,13 @@ The first time, turning it on is not enough: see the checklist below.
 
 ## Enabling in production
 
-1. Caddy: route `/mcp`, `/oauth/*`, `/oauth2/*` and `/.well-known/oauth-*` on `lexicon.alirezaiyan.com` to :8080.
-   Today only `/api/*` goes to the server, so these fall through to the web app.
+1. Caddy: route `/mcp`, `/oauth/*`, `/oauth2/*` and `/.well-known/oauth-*` to :8080 on every address in `MCP_ISSUER` and
+   `MCP_PREVIOUS_ISSUERS`. Without it these fall through to the web app.
 2. VPS `.env`: `MCP_ENABLED=true` and the three `MCP_FIREBASE_*` values. `MCP_ISSUER` defaults to
-   `https://lexicon.alirezaiyan.com` and the signing key to `/app/keys/mcp-signing-key.json` on the persistent
+   `https://hamava.alirezaiyan.com` and the signing key to `/app/keys/mcp-signing-key.json` on the persistent
    `jwt_keys` volume.
-3. Firebase console: add `lexicon.alirezaiyan.com` to Authorized domains (the sign-in popup).
+3. Firebase console: every address must be in Authorized domains, and its `/__/auth/handler` in the Google client's
+   redirect URIs (the sign-in popup).
 4. Secure session cookie: `docker-compose.yml` sets `SERVER_FORWARD_HEADERS_STRATEGY=native`, so Spring trusts
    Caddy's `X-Forwarded-Proto` and the session cookie is `Secure`.
 5. Deploy (`ali server`), then connect from Claude Code and claude.ai with a real account and walk the whole flow:

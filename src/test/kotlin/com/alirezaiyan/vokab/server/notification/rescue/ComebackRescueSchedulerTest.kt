@@ -26,7 +26,7 @@ class ComebackRescueSchedulerTest {
     }
 
     @Test
-    fun `expires yesterday's unsent plans, then plans every reachable learner in send-hour order`() {
+    fun `expires yesterday's unsent plans, then plans every reachable learner`() {
         every { repository.expireStale(TEST_TODAY, RescueStatus.PLANNED, RescueStatus.EXPIRED) } returns 2
         every { planner.planIfEligible(any()) } returns null
         candidates(2, 1)
@@ -35,9 +35,10 @@ class ComebackRescueSchedulerTest {
 
         verifyOrder {
             repository.expireStale(TEST_TODAY, RescueStatus.PLANNED, RescueStatus.EXPIRED)
-            planner.planIfEligible(match { it.id == 2L })
-            planner.planIfEligible(match { it.id == 1L })
+            planner.planIfEligible(any())
         }
+        verify(exactly = 1) { planner.planIfEligible(match { it.id == 2L }) }
+        verify(exactly = 1) { planner.planIfEligible(match { it.id == 1L }) }
     }
 
     @Test

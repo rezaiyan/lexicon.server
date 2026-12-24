@@ -1,5 +1,6 @@
 package com.alirezaiyan.vokab.server.ai
 
+import com.alirezaiyan.vokab.server.shared.AppText
 import com.alirezaiyan.vokab.server.shared.bestEffort
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.personName
@@ -57,7 +58,8 @@ class DailyInsightService(
             topDifficultWord = null,
             primaryLanguage = null,
             sessionCompletionRate = null,
-            currentStreak = user.currentStreak
+            currentStreak = user.currentStreak,
+            language = insightLanguage(user),
         )
         val insightText = aiService.generateDailyInsight(ctx)
         val saved = saveDailyInsight(user, insightText)
@@ -90,7 +92,7 @@ class DailyInsightService(
         return try {
             val stats = userProgressService.calculateProgressStats(user.requireId())
             val insightText = if (hasActivityToday) {
-                aiService.generateCelebrationInsight(stats, user.personName)
+                aiService.generateCelebrationInsight(stats, user.personName, insightLanguage(user))
             } else {
                 val ctx = buildInsightContext(user, stats)
                 aiService.generateDailyInsight(ctx)
@@ -117,6 +119,10 @@ class DailyInsightService(
             null
         }
     }
+
+    /** The app's language when it isn't English, the language the prompts are written in. */
+    private fun insightLanguage(user: User): String? =
+        AppText.localeOf(userSettingsRepository.findByUser(user)?.languageCode)?.language?.takeIf { it != "en" }
 
     private fun buildInsightContext(user: User, stats: com.alirezaiyan.vokab.server.study.ProgressStatsDto): AiService.DailyInsightContext {
         val optimalStudyHour = bestEffort("Optimal study hour for user=${user.id}") {
@@ -148,7 +154,8 @@ class DailyInsightService(
             topDifficultWord = topDifficultWord,
             primaryLanguage = primaryLanguage,
             sessionCompletionRate = sessionCompletionRate,
-            currentStreak = user.currentStreak
+            currentStreak = user.currentStreak,
+            language = insightLanguage(user),
         )
     }
 

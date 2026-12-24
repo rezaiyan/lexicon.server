@@ -49,29 +49,29 @@ class NotificationAiAdvisor(
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private data class AiResponse(
-        val action: String = "send",
-        val intervalDays: Int = 3,
+        val action: String? = null,
+        val intervalDays: Int = DEFAULT_INTERVAL_DAYS,
         val contentHint: String? = null
     )
 
     private val validActions   = setOf("send", "pause", "motivate")
     private val validHints     = setOf("loss_aversion", "curiosity", "social_proof", "fresh_start", "achievement")
-    private val defaultAdvice  = AiAdvice(action = "send", intervalDays = 3, contentHint = null)
 
     /**
-     * Synchronous — called from the nightly scheduler thread, not a request thread.
+     * The advice, or null when the model gave none that can be used: nothing to store, so the next
+     * nightly run asks again. Synchronous — called from the nightly batch, not a request thread.
      */
-    fun advise(context: UserNotificationContext): AiAdvice {
+    fun advise(context: UserNotificationContext): AiAdvice? {
         val prompt = buildPrompt(context)
         val raw = try {
             aiClient.complete(prompt, AiOperation.NOTIFICATION_ADVICE)
         } catch (e: UpstreamServiceException) {
-            logger.warn { "AI advisor unavailable for user=${context.userId} — using default advice: ${e.message}" }
-            return defaultAdvice
+            logger.warn { "AI advisor unavailable for user=${context.userId}: ${e.message}" }
+            return null
         }
         if (raw == null) {
-            logger.warn { "AI advisor returned no text for user=${context.userId} — using default advice" }
-            return defaultAdvice
+            logger.warn { "AI advisor returned no text for user=${context.userId}" }
+            return null
         }
         return parseResponse(raw, context.userId)
     }
@@ -90,18 +90,20 @@ class NotificationAiAdvisor(
         ),
     )
 
-    internal fun parseResponse(raw: String, userId: Long): AiAdvice {
+    internal fun parseResponse(raw: String, userId: Long): AiAdvice? {
+        // The model often wraps its JSON in a code fence, whatever the prompt says
+        val json = raw.substring(raw.indexOf('{').coerceAtLeast(0), raw.lastIndexOf('}') + 1)
         val aiResponse = runCatching {
-            objectMapper.readValue(raw.trim(), AiResponse::class.java)
+            objectMapper.readValue(json, AiResponse::class.java)
         }.getOrElse { e ->
             logger.warn(e) { "Failed to parse AI response for user=$userId: $raw" }
-            return defaultAdvice
+            return null
         }
 
-        val action = aiResponse.action.lowercase()
-        if (action !in validActions) {
-            logger.warn { "AI returned unknown action='${aiResponse.action}' for user=$userId — defaulting to send" }
-            return defaultAdvice
+        val action = aiResponse.action?.lowercase()
+        if (action == null || action !in validActions) {
+            logger.warn { "AI returned unknown action='${aiResponse.action}' for user=$userId" }
+            return null
         }
 
         val intervalDays = aiResponse.intervalDays.coerceIn(1, 14)
@@ -115,5 +117,9 @@ class NotificationAiAdvisor(
         } else null
 
         return AiAdvice(action = action, intervalDays = intervalDays, contentHint = contentHint)
+    }
+
+    private companion object {
+        const val DEFAULT_INTERVAL_DAYS = 3
     }
 }

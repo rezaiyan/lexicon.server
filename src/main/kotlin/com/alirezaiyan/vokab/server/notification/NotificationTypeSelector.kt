@@ -12,8 +12,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.study.UserProgressService
+import com.alirezaiyan.vokab.server.study.StreakService
 
 private val logger = KotlinLogging.logger {}
 
@@ -22,12 +22,12 @@ class NotificationTypeSelector(
     private val dailyActivityRepository: DailyActivityRepository,
     private val userProgressService: UserProgressService,
     private val learnerSignals: LearnerSignals,
-    private val milestoneDetector: MilestoneDetector,
     private val practiceNudgePolicy: PracticeNudgePolicy,
+    private val streakService: StreakService,
     private val clock: Clock
 ) {
     enum class NotificationType {
-        STREAK_RISK, PROGRESS_MILESTONE, WEEKLY_PREVIEW,
+        STREAK_RISK, WEEKLY_PREVIEW,
         DUE_CARDS, COMEBACK_ALERT, DAILY_INSIGHT, REVIEW_REMINDER,
         MOTIVATION,  // AI-advised re-engagement for COLD/DORMANT users
         ADD_WORDS,   // Activation: the user has no words yet, so there is nothing to review
@@ -40,15 +40,15 @@ class NotificationTypeSelector(
     /**
      * Picks the one push worth sending today, or [NotificationType.NONE].
      *
-     * A user who already studied today only hears about something new to them (a milestone,
-     * the Monday recap); reminding them to do what they just did is noise. With little to review,
-     * a Word Rush or Listening nudge may take the slot (PracticeNudgePolicy decides). Generic
-     * content (insight, add-words nudge) never goes out twice in a row.
+     * A user who already studied today only hears about the Sunday recap; reminding them to do
+     * what they just did is noise. With little to review, a Word Rush or Listening nudge may take
+     * the slot (PracticeNudgePolicy decides). Generic content (insight, add-words nudge) never
+     * goes out twice in a row.
      */
     @Transactional(readOnly = true)
     fun selectType(user: User, schedule: NotificationSchedule): NotificationType {
         if (studiedToday(user)) {
-            return selectForActiveToday(user)
+            return weeklyRecapIfDue(user) ?: NotificationType.NONE
         }
 
         // Re-engagement mode: user was suppressed (3+ ignores), use higher-value content
@@ -58,12 +58,8 @@ class NotificationTypeSelector(
 
         // Streak risk: only when close to the end of the user's day
         val localHour = (LocalTime.now(clock).hour + schedule.timezoneOffsetHrs + 24) % 24
-        if (user.currentStreak > 0 && localHour >= 20) {
+        if (localHour >= 20 && streakEndsTonight(user)) {
             return NotificationType.STREAK_RISK
-        }
-
-        if (milestoneDetector.hasPendingMilestone(user)) {
-            return NotificationType.PROGRESS_MILESTONE
         }
 
         weeklyRecapIfDue(user)?.let { return it }
@@ -83,14 +79,13 @@ class NotificationTypeSelector(
     fun studiedToday(user: User): Boolean =
         dailyActivityRepository.existsByUserAndActivityDate(user, LocalDate.now(clock))
 
-    private fun selectForActiveToday(user: User): NotificationType = when {
-        milestoneDetector.hasPendingMilestone(user) -> NotificationType.PROGRESS_MILESTONE
-        else -> weeklyRecapIfDue(user) ?: NotificationType.NONE
-    }
+    /** A missed day the streak would survive is no reason for a push. */
+    @Transactional(readOnly = true)
+    fun streakEndsTonight(user: User): Boolean = user.currentStreak > 0 && streakService.endsTonight(user)
 
-    /** Monday recap of last week, only when there was something to recap. */
+    /** Sunday recap of the week now ending, only when there was something to recap. */
     private fun weeklyRecapIfDue(user: User): NotificationType? {
-        if (LocalDate.now(clock).dayOfWeek != DayOfWeek.MONDAY) return null
+        if (LocalDate.now(clock).dayOfWeek != DayOfWeek.SUNDAY) return null
         return bestEffort("Weekly report for user=${user.id}") { learnerSignals.weeklyReport(user.requireId()) }
             ?.takeIf { it.sessionsCount > 0 || it.cardsReviewed > 0 }
             ?.let { NotificationType.WEEKLY_PREVIEW }
@@ -101,8 +96,6 @@ class NotificationTypeSelector(
      * Prefers high-value, actionable, or curiosity-triggering content.
      */
     private fun selectReEngagementType(user: User, schedule: NotificationSchedule): NotificationType {
-        if (milestoneDetector.hasPendingMilestone(user)) return NotificationType.PROGRESS_MILESTONE
-
         val stats = userProgressService.calculateProgressStats(user.requireId())
         return when {
             stats.totalWords == 0 -> NotificationType.ADD_WORDS

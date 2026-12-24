@@ -25,7 +25,7 @@ class McpDeleteLimiter {
         val allowed = bucketFor(userId).tryConsume(count.toLong())
         check(allowed) {
             "Deletion limit reached: at most $WORDS_PER_HOUR words can be deleted per hour through connected apps. " +
-                "Try again later, or delete them in the Lexicon app."
+                "Try again later, or delete them in the Hamava app."
         }
     }
 

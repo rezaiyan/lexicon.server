@@ -50,6 +50,7 @@ class DailyInsightServiceTest {
     fun setUp() {
         dailyInsightRepository = mockk()
         userSettingsRepository = mockk()
+        every { userSettingsRepository.findByUser(any()) } returns null
         dailyActivityRepository = mockk()
         aiService = mockk()
         userProgressService = mockk()

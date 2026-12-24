@@ -177,6 +177,34 @@ class EventControllerTest {
         verify(eventService).track(1L, request)
     }
 
+    // ── POST /api/v1/events/batch ──────────────────────────────────────────────
+
+    @Test
+    fun `POST events batch should track every event`() {
+        val events = listOf(createTrackEventRequest("app_opened"), createTrackEventRequest("screen_view", mapOf("screen" to "words")))
+
+        mockMvc.perform(
+            post("/api/v1/events/batch")
+                .with(authentication(auth))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(TrackEventsRequest(events)))
+        ).andExpect(status().isOk)
+
+        events.forEach { verify(eventService).track(1L, it) }
+    }
+
+    @Test
+    fun `POST events batch should return 400 when there are too many events`() {
+        val events = List(MAX_EVENTS_PER_BATCH + 1) { createTrackEventRequest() }
+
+        mockMvc.perform(
+            post("/api/v1/events/batch")
+                .with(authentication(auth))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(TrackEventsRequest(events)))
+        ).andExpect(status().isBadRequest)
+    }
+
     // ── factory functions ──────────────────────────────────────────────────────
 
     private fun createTrackEventRequest(

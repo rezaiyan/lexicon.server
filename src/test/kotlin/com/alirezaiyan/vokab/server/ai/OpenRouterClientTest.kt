@@ -263,7 +263,7 @@ class OpenRouterClientTest {
             .andExpect(jsonPath("$.messages[3].content[0].cache_control").doesNotExist())
             .andExpect(jsonPath("$.session_id").isString)
             .andExpect(jsonPath("$.response_format.json_schema.strict").value(true))
-            .andExpect(jsonPath("$.response_format.json_schema.schema.required[0]").value("reply"))
+            .andExpect(jsonPath("$.response_format.json_schema.schema.required[0]").value("heard"))
             .andRespond(answer("{}"))
 
         val history = listOf(user("a"), ChatMessage(ChatMessage.Role.ASSISTANT, "b"), user("c"))

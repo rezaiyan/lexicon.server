@@ -40,6 +40,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Credits come back when the server stops in the middle of a paid AI call
 - A paid conversation that ends or goes idle before the first turn is refunded
+- The voice partner works out what a learner with an accent meant when the phone misheard them, and no longer
+  "corrects" words speech recognition got wrong
+- A spoken turn may be up to 2000 characters: a long one used to be refused at 500
 - Requests sent at the same moment for one conversation are handled one after another, so the first free
   conversation, the paid turns and the recap each count once
 - Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered

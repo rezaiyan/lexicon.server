@@ -94,4 +94,15 @@ class ConversationReplyParserTest {
     fun `json without a readable reply is never spoken`() {
         assertNull(ConversationReplyParser.parseReply("""{"correction": {"original": "a" or "b"}}"""))
     }
+
+    @Test
+    fun `a correction that only repairs misheard speech is dropped and a real one is kept`() {
+        fun parse(heard: String) = ConversationReplyParser.parseReply(
+            """{"heard": "$heard", "reply": "Schön!", "correction":
+                {"original": "auf den Mark gehen", "corrected": "Ich bin gegangen.", "note": "x", "spoken": false}}""",
+        )
+
+        assertNull(parse("Gestern: ich bin gegangen")?.correction)
+        assertEquals("Ich bin gegangen.", parse("Gestern ich habe gegangen")?.correction?.corrected)
+    }
 }

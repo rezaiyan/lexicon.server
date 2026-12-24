@@ -41,6 +41,10 @@ class InviteCode(
 
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant,
+
+    /** Friends this learner was rewarded for, ever; kept here because a friend's invite goes with their account. */
+    @Column(nullable = false)
+    val rewarded: Int = 0,
 ) : JpaEntity<Long>()
 
 /** [userId] joined through [inviterId]'s code. */
@@ -73,16 +77,25 @@ interface InviteCodeRepository : JpaRepository<InviteCode, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM InviteCode c WHERE c.userId = :userId")
     fun findForUpdate(userId: Long): InviteCode?
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE InviteCode c SET c.rewarded = c.rewarded + 1 WHERE c.userId = :userId")
+    fun countReward(userId: Long): Int
 }
 
 interface InviteRepository : JpaRepository<Invite, Long> {
     fun findByUserId(userId: Long): Invite?
     fun existsByUserId(userId: Long): Boolean
     fun countByInviterId(inviterId: Long): Int
-    fun countByInviterIdAndRewardedAtIsNotNull(inviterId: Long): Int
 
-    /** 1 for the call that marks it, 0 when it was rewarded already. */
+    /**
+     * 1 for the call that marks it, 0 when it was rewarded already or the inviter reached [max]. The
+     * database checks the limit, so it holds even for an [InviteCode] loaded before the lock was taken.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE Invite i SET i.rewardedAt = :now WHERE i.id = :id AND i.rewardedAt IS NULL")
-    fun markRewarded(id: Long, now: Instant): Int
+    @Query(
+        "UPDATE Invite i SET i.rewardedAt = :now WHERE i.id = :id AND i.rewardedAt IS NULL " +
+            "AND (SELECT c.rewarded FROM InviteCode c WHERE c.userId = i.inviterId) < :max"
+    )
+    fun markRewarded(id: Long, max: Int, now: Instant): Int
 }

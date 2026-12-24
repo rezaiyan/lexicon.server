@@ -5,6 +5,7 @@ import com.alirezaiyan.vokab.server.credits.CreditService
 import com.alirezaiyan.vokab.server.credits.CreditTransactionType
 import com.alirezaiyan.vokab.server.shared.AppProperties
 import com.alirezaiyan.vokab.server.shared.randomToken
+import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.user.UserRepository
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.modulith.events.ApplicationModuleListener
@@ -24,8 +25,9 @@ const val INVITE_PATH = "/i"
 
 /**
  * Invites: a new learner who joins through a friend's link and does a first review earns both of them AI
- * credits. Limits against made-up accounts: only accounts younger than [NEW_ACCOUNT] can accept, once,
- * never their own code, and one inviter is rewarded for at most [InviteProperties.maxRewarded] friends.
+ * credits. Limits against made-up accounts: only new people (an account younger than [NEW_ACCOUNT], none
+ * before it) can accept, once, never their own code, and one inviter is rewarded for at most
+ * [InviteProperties.maxRewarded] friends.
  */
 @Service
 class InviteService(
@@ -33,6 +35,7 @@ class InviteService(
     private val invites: InviteRepository,
     private val userRepository: UserRepository,
     private val creditService: CreditService,
+    private val benefitClaims: BenefitClaims,
     private val properties: InviteProperties,
     private val appProperties: AppProperties,
     private val clock: Clock,
@@ -41,15 +44,19 @@ class InviteService(
     fun overview(userId: Long): InviteOverviewDto {
         if (!properties.enabled) return InviteOverviewDto(enabled = false)
         val code = codes.findByUserId(userId)
-            ?: codes.save(InviteCode(userId = userId, code = randomToken(CODE_BYTES), createdAt = now()))
-        val rewarded = invites.countByInviterIdAndRewardedAtIsNotNull(userId)
+            ?: codes.save(
+                InviteCode(
+                    userId = userId, code = randomToken(CODE_BYTES), createdAt = now(),
+                    rewarded = benefitClaims.of(userId)?.invitesRewarded ?: 0,
+                ),
+            )
         return InviteOverviewDto(
             enabled = true,
             url = "${appProperties.links.baseUrl}$INVITE_PATH/${code.code}",
             credits = properties.credits,
-            joined = invites.countByInviterId(userId),
-            rewarded = rewarded,
-            remaining = (properties.maxRewarded - rewarded).coerceAtLeast(0),
+            joined = maxOf(invites.countByInviterId(userId), code.rewarded),
+            rewarded = code.rewarded,
+            remaining = (properties.maxRewarded - code.rewarded).coerceAtLeast(0),
         )
     }
 
@@ -64,7 +71,8 @@ class InviteService(
         val inviterId = codes.findByCode(code)?.userId
         val user = userRepository.findById(userId).orElse(null)
         val counts = properties.enabled && inviterId != null && inviterId != userId && user != null &&
-            user.createdAt.isAfter(now().minus(NEW_ACCOUNT)) && !invites.existsByUserId(userId)
+            user.createdAt.isAfter(now().minus(NEW_ACCOUNT)) && !invites.existsByUserId(userId) &&
+            benefitClaims.of(userId) == null
         if (!counts) return false
         invites.save(Invite(userId = userId, inviterId = inviterId, createdAt = now()))
         // Someone who tried Lexicon before signing in brings their first review along
@@ -77,8 +85,8 @@ class InviteService(
     fun reward(userId: Long) {
         val invite = invites.findByUserId(userId) ?: return
         if (!properties.enabled || codes.findForUpdate(invite.inviterId) == null) return
-        if (invites.countByInviterIdAndRewardedAtIsNotNull(invite.inviterId) >= properties.maxRewarded) return
-        if (invites.markRewarded(requireNotNull(invite.id), now()) == 0) return
+        if (invites.markRewarded(requireNotNull(invite.id), properties.maxRewarded, now()) == 0) return
+        codes.countReward(invite.inviterId)
         // Always in the same order, so two rewards can't wait for each other's wallet
         listOf(invite.inviterId, userId).sorted().forEach {
             creditService.grantBonus(

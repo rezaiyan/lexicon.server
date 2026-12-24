@@ -99,6 +99,7 @@ All configuration is injected via environment variables. Copy `env.example` to `
 | `FIREBASE_CREDENTIALS_JSON` | — | The service account JSON itself; takes precedence over the path |
 | `REVENUECAT_WEBHOOK_SECRET` | — | Webhook signature secret |
 | `REVENUECAT_API_KEY` | — | RevenueCat REST API key |
+| `IDENTITY_HASH_KEY` | — | Secret for hashing who already got one-time benefits after an account deletion; unset turns it off |
 | `PUSH_NOTIFICATIONS_ENABLED` | `true` | Enable push notifications |
 | `PORT` | `8080` | HTTP server port |
 

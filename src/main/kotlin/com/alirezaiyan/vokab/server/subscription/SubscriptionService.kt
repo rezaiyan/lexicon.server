@@ -207,9 +207,11 @@ class SubscriptionService(
     /**
      * A restore on another account moved the entitlement. TRANSFER carries no app_user_id, only
      * both sides, so re-sync every known user involved: the source loses premium, the target gains it.
+     * Listeners then move what is left of the month's credits.
      */
     private fun handleTransfer(event: RevenueCatEvent) {
-        val users = event.transferUserIds.mapNotNull(::resolveCandidate).distinctBy { it.id }
+        val byId = event.transferUserIds.mapNotNull { id -> resolveCandidate(id)?.let { id to it } }.toMap()
+        val users = byId.values.distinctBy { it.id }
         if (users.isEmpty()) {
             logger.warn { "RevenueCat TRANSFER with no known users, ids=${event.transferUserIds}" }
             return
@@ -217,6 +219,11 @@ class SubscriptionService(
         users.forEach { user ->
             val outcome = syncFromRevenueCat(user.requireId())
             logger.info { "RevenueCat TRANSFER re-synced userId=${user.id}: $outcome" }
+        }
+        val from = event.transferred_from.orEmpty().mapNotNull { byId[it]?.id }.distinct()
+        val to = event.transferred_to.orEmpty().mapNotNull { byId[it]?.id }.distinct() - from.toSet()
+        if (from.isNotEmpty() && to.isNotEmpty()) {
+            domainEventPublisher.publish(SubscriptionTransferred(from, to, Instant.now(clock)))
         }
     }
 

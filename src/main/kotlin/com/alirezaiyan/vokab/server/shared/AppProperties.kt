@@ -28,6 +28,8 @@ data class AppProperties(
     var streak: StreakConfig = StreakConfig(),
     var links: LinksConfig = LinksConfig(),
     var conversation: ConversationConfig = ConversationConfig(),
+    /** Secret for hashing sign-in identities after an account deletion (see `BenefitClaims`). Blank = off. */
+    var identityHashKey: String = "",
 )
 
 /** Links shared from the app. [baseUrl] is the web app's address; Caddy routes the public pages here. */

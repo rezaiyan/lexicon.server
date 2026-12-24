@@ -45,7 +45,8 @@ class CreditServiceTest {
     @BeforeEach
     fun setUp() {
         val featureAccess = mockk<FeatureAccessService> { every { accessLevel(any()) } answers { level } }
-        service = CreditService(walletRepository, transactionRepository, holdRepository, properties, featureAccess, clock)
+        service = CreditService(walletRepository, transactionRepository, holdRepository, properties, featureAccess,
+            mockk { every { of(any<Long>()) } returns null }, clock)
         userId = insertUser("credits@example.com")
     }
 

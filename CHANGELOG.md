@@ -22,6 +22,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   switches off those of uninstalled apps with `deactivate=true`
 
 ### Changed
+- One-time benefits are per person: someone who deletes their account and comes back within a year continues
+  their credit month and gets no second signup bonus or free conversation. Needs `IDENTITY_HASH_KEY`
+- A subscription restored on another account brings the rest of its monthly credits and its reset date
+- An invited friend who deletes their account still counts for the inviter
 - Word suggestions leave out words the learner has, and are refunded when fewer than half as many come back
 - Voice conversations reuse the provider's prompt cache; equal onboarding, translation and example requests
   share one stored answer

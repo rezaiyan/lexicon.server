@@ -43,6 +43,19 @@ class NotificationTimingServiceTest {
         )
     }
 
+    @Test
+    fun `a time the learner picked beats the learned hour and moves with the timezone`() {
+        every { reviewEventRepository.findReviewedAtByUserIdSince(1L, any()) } returns List(40) { epochMsAtUtcHour(14) }
+        every { userSettingsRepository.findByUserId(1L) } returns
+            createUserSettings(dailyReminderTime = "20:00").apply {
+                reminderTimeChosen = true
+                timezone = "Europe/Berlin"
+            }
+
+        // Berlin is UTC+2 in June
+        assertEquals(Pair(18, 100), notificationTimingService.computeOptimalHour(1L))
+    }
+
     // ── computeOptimalHour: not enough data ───────────────────────────────────
 
     @Test
@@ -185,16 +198,11 @@ class NotificationTimingServiceTest {
     }
 
     @Test
-    fun `should not query user settings when enough review data exists`() {
-        // Arrange — sufficient data so fallback is not needed
-        val timestamps = List(10) { epochMsAtUtcHour(14) }
-        every { reviewEventRepository.findReviewedAtByUserIdSince(1L, any()) } returns timestamps
+    fun `should use the learned hour when the reminder time was not picked`() {
+        every { reviewEventRepository.findReviewedAtByUserIdSince(1L, any()) } returns List(10) { epochMsAtUtcHour(14) }
+        every { userSettingsRepository.findByUserId(1L) } returns createUserSettings(dailyReminderTime = "20:00")
 
-        // Act
-        notificationTimingService.computeOptimalHour(1L)
-
-        // Assert
-        verify(exactly = 0) { userSettingsRepository.findByUserId(any()) }
+        assertEquals(14, notificationTimingService.computeOptimalHour(1L).first)
     }
 
     // ── deriveTimezoneOffset: not enough data ─────────────────────────────────

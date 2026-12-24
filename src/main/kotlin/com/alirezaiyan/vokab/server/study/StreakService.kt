@@ -7,6 +7,7 @@ import java.time.Clock
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
+import com.alirezaiyan.vokab.server.shared.AppProperties
 
 private val logger = KotlinLogging.logger {}
 
@@ -14,6 +15,7 @@ private val logger = KotlinLogging.logger {}
 class StreakService(
     private val dailyActivityRepository: DailyActivityRepository,
     private val userRepository: UserRepository,
+    private val appProperties: AppProperties,
     private val clock: Clock
 ) {
     
@@ -57,45 +59,18 @@ class StreakService(
         }
     }
     
-    /**
-     * Calculate current streak from DailyActivity records
-     * Counts consecutive days starting from today going backwards
-     * Returns 0 if there's any gap in consecutive days
-     */
-    private fun calculateCurrentStreak(user: User, today: LocalDate): Int {
-        val allActivities = dailyActivityRepository.findAllByUserOrderByActivityDateDesc(user)
-        
-        if (allActivities.isEmpty()) {
-            return 0
-        }
-        
-        // Create a set of activity dates for fast lookup
-        val activityDates = allActivities.map { it.activityDate }.toSet()
-        
-        // Check if there's activity today
-        if (today !in activityDates) {
-            return 0
-        }
-        
-        // Count consecutive days starting from today going backwards
-        var currentStreak = 0
-        var checkDate = today
-        
-        // Continue checking backwards as long as consecutive days have activities
-        while (checkDate in activityDates) {
-            currentStreak++
-            checkDate = checkDate.minusDays(1)
-        }
-        
-        return currentStreak
-    }
-    
+    private fun status(user: User, today: LocalDate): StreakStatus = streakStatus(
+        activeDays = dailyActivityRepository.findAllByUserOrderByActivityDateDesc(user).map { it.activityDate }.toSet(),
+        today = today,
+        forgiving = appProperties.streak.forgiving,
+    )
+
     /**
      * Update streak when new activity is recorded
      * Recalculates streak from consecutive days of activities
      */
     private fun updateStreakOnNewActivity(user: User, today: LocalDate): User {
-        val newCurrentStreak = calculateCurrentStreak(user, today)
+        val newCurrentStreak = status(user, today).days
         
         logger.info { "📈 Streak calculated: $newCurrentStreak consecutive days (last activity: $today)" }
 
@@ -123,23 +98,30 @@ class StreakService(
         val today = LocalDate.now(clock)
         
         // Recalculate streak from activities
-        val calculatedStreak = calculateCurrentStreak(user, today)
+        val status = status(user, today)
+        val calculatedStreak = status.days
 
         // Update user if streak changed
         if (calculatedStreak != user.currentStreak) {
             user.currentStreak = calculatedStreak
+            user.longestStreak = maxOf(user.longestStreak, calculatedStreak)
             userRepository.save(user)
             logger.debug { "Updated streak for userId=${user.id}: current=$calculatedStreak" }
         }
 
         return StreakInfo(
-            currentStreak = calculatedStreak
+            currentStreak = calculatedStreak,
+            coveredDays = status.coveredDays,
         )
     }
+
+    /** Whether the learner loses streak days by not studying today; false when the day would be covered. */
+    @Transactional(readOnly = true)
+    fun endsTonight(user: User): Boolean = status(user, LocalDate.now(clock)).endsTonight
 }
 
 data class StreakInfo(
-    val currentStreak: Int
+    val currentStreak: Int,
+    /** Missed days that didn't end the streak, newest first. */
+    val coveredDays: List<LocalDate> = emptyList(),
 )
-
-

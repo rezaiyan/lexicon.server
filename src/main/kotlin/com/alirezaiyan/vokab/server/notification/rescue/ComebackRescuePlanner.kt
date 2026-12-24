@@ -4,6 +4,7 @@ import com.alirezaiyan.vokab.server.ai.AiClient
 import com.alirezaiyan.vokab.server.ai.AiOperation
 import com.alirezaiyan.vokab.server.ai.Prompt
 import com.alirezaiyan.vokab.server.ai.PromptTemplates
+import com.alirezaiyan.vokab.server.notification.PushTexts
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.study.DailyActivityRepository
 import com.alirezaiyan.vokab.server.user.User
@@ -102,7 +103,7 @@ class ComebackRescuePlanner(
         val recent = rescueRepository.findTop3ByUserIdOrderByPlannedForDesc(userId)
         val uiLanguage = userSettingsRepository.findByUserId(userId)?.languageCode ?: DEFAULT_UI_LANGUAGE
 
-        return aiDraft(userId, pool, sheet, recent, uiLanguage) ?: fallbackDraft(pool)
+        return aiDraft(userId, pool, sheet, recent, uiLanguage) ?: fallbackDraft(pool, uiLanguage)
     }
 
     private fun aiDraft(
@@ -146,8 +147,7 @@ class ComebackRescuePlanner(
                 outroSoft = response.outroSoft?.takeIf { RescueCopyLinter.outroOk(it, pickedSheet) },
             )
         } else {
-            // English like every other push: dropping the rescue would only send a less relevant English one
-            RescueFallback.copy(pool, picks)
+            RescueFallback.copy(pool, picks, PushTexts.of(uiLanguage))
         }
 
         return RescueDraft(
@@ -163,9 +163,9 @@ class ComebackRescuePlanner(
         )
     }
 
-    private fun fallbackDraft(pool: RescuePool): RescueDraft {
+    private fun fallbackDraft(pool: RescuePool, uiLanguage: String): RescueDraft {
         val picks = RescueFallback.picks(pool)
-        return RescueDraft(picks, RescueFallback.copy(pool, picks), RescueSource.FALLBACK)
+        return RescueDraft(picks, RescueFallback.copy(pool, picks, PushTexts.of(uiLanguage)), RescueSource.FALLBACK)
     }
 
     private fun prompt(pool: RescuePool, sheet: RescueFactSheet, lastAngle: String?, uiLanguage: String): String =

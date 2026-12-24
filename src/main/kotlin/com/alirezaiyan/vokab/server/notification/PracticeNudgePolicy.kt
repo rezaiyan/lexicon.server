@@ -15,7 +15,7 @@ import java.time.Instant
 /**
  * Decides when a push should invite the learner to Word Rush or Listening.
  *
- * Only asked once nothing more useful is due (no streak at risk, milestone, recap, due cards or
+ * Only asked once nothing more useful is due (no streak at risk, recap, due cards or
  * struggling word) for a learner who hasn't studied today, so a nudge never displaces a review
  * reminder, and it goes out at the learner's usual study hour like every smart push. Within that:
  * - A mode the learner already uses (in the last [REGULAR_WINDOW]) can come back every

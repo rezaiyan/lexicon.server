@@ -15,6 +15,8 @@ data class SettingsDto(
     val reviewRemindersEnabled: Boolean = true,
     @field:Pattern(regexp = "^([01]?\\d|2[0-3]):[0-5]\\d$", message = "Must be HH:MM format")
     val dailyReminderTime: String = "18:00",
+    /** The learner picked the time themselves; false lets the server learn it. Omitted by older clients: kept. */
+    val reminderTimeChosen: Boolean? = null,
     @field:Pattern(regexp = "^(DAILY|EVERY_OTHER_DAY|WEEKLY|OFF)$", message = "Must be one of: DAILY, EVERY_OTHER_DAY, WEEKLY, OFF")
     val notificationFrequency: String = "DAILY",
     /** IANA zone id of the device, e.g. "Europe/Berlin". Omitted by older clients: the stored one is kept. */

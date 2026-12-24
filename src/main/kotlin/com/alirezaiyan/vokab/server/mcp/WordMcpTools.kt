@@ -38,7 +38,7 @@ class WordMcpTools(
         description = "Search the learner's saved vocabulary. Matches the word or its translation " +
             "(case-insensitive). Optionally narrow by the language being learned (code, e.g. \"de\") or a tag name. " +
             "Results come in pages: when nextCursor is present, call again with cursor set to it for the rest.",
-        title = "Search my Lexicon words",
+        title = "Search my Hamava words",
         annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
         generateOutputSchema = true,
     )
@@ -75,7 +75,7 @@ class WordMcpTools(
     @McpTool(
         name = "list_tags",
         description = "List the learner's tags with how many words each has.",
-        title = "List my Lexicon tags",
+        title = "List my Hamava tags",
         annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
         generateOutputSchema = true,
     )
@@ -87,7 +87,7 @@ class WordMcpTools(
         name = "get_due_words",
         description = "Words due for review now, most overdue first, plus how many are due in total. " +
             "Use them to quiz the learner. Answers given in chat don't count as reviews in the app.",
-        title = "Get my due Lexicon words",
+        title = "Get my due Hamava words",
         annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
         generateOutputSchema = true,
     )
@@ -107,7 +107,7 @@ class WordMcpTools(
             "Words they already have (same word and translation in the same language) are skipped and keep " +
             "their progress. Tags are names; missing tags are created. The app shows new words the next time " +
             "it opens.",
-        title = "Add words to Lexicon",
+        title = "Add words to Hamava",
         annotations = McpTool.McpAnnotations(
             readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false,
         ),
@@ -133,7 +133,7 @@ class WordMcpTools(
         name = "tag_words",
         description = "Add tags (by name) to some of the learner's words, keeping the tags they already have. " +
             "Missing tags are created. Get word ids from search_words or get_due_words.",
-        title = "Tag Lexicon words",
+        title = "Tag Hamava words",
         annotations = McpTool.McpAnnotations(
             readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false,
         ),
@@ -157,7 +157,7 @@ class WordMcpTools(
             "their devices. Ids that aren't the learner's are ignored. Confirm with the learner first. " +
             "At most ${McpDeleteLimiter.WORDS_PER_HOUR} words can be deleted per hour. " +
             "Get word ids from search_words or get_due_words.",
-        title = "Delete Lexicon words",
+        title = "Delete Hamava words",
         annotations = McpTool.McpAnnotations(
             readOnlyHint = false, destructiveHint = true, idempotentHint = true, openWorldHint = false,
         ),

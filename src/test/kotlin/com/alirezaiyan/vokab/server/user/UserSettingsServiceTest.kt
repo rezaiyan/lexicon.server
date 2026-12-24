@@ -39,6 +39,25 @@ class UserSettingsServiceTest {
         )
     }
 
+    @Test
+    fun `picking a reminder time applies at once and an older client keeps it`() {
+        val user = createUser()
+        val settings = createUserSettings(user = user)
+        every { repo.findByUser(user) } returns settings
+        every { repo.save(any<UserSettings>()) } answers { firstArg() }
+        justRun { notificationTimingService.refreshSendHour(user.requireId()) }
+        val dto = SettingsDto(
+            languageCode = "en", themeMode = "AUTO", notificationsEnabled = true, dailyReminderTime = "08:00",
+        )
+
+        userSettingsService.update(user.requireId(), dto.copy(reminderTimeChosen = true))
+        userSettingsService.update(user.requireId(), dto.copy(dailyReminderTime = "18:00"))
+
+        assertEquals(true, settings.reminderTimeChosen)
+        assertEquals("08:00", settings.dailyReminderTime)
+        verify(exactly = 1) { notificationTimingService.refreshSendHour(user.requireId()) }
+    }
+
     // --- get ---
 
     @Test

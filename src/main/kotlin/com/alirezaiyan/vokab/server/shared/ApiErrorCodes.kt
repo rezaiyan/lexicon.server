@@ -19,7 +19,31 @@ object ApiErrorCode {
 
     /** Instructions could not be screened right now (503); the request works without them. */
     const val INSTRUCTIONS_UNAVAILABLE = "INSTRUCTIONS_UNAVAILABLE"
+
+    /** The voice conversation ended or sat idle too long (410); start a new one. */
+    const val CONVERSATION_EXPIRED = "CONVERSATION_EXPIRED"
+
+    /** The conversation's paid turns are used up (409); resend the turn with `extendBlock` to buy more. */
+    const val CONVERSATION_BLOCK_USED_UP = "CONVERSATION_BLOCK_USED_UP"
+
+    /** The first request with this Idempotency-Key is still running (409); send it again after `Retry-After`. */
+    const val REQUEST_IN_PROGRESS = "REQUEST_IN_PROGRESS"
+
+    /** This Idempotency-Key already belongs to a different request (422); use a new one. */
+    const val IDEMPOTENCY_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
 }
+
+/** A voice conversation that ended or idled out. Mapped to 410 with [ApiErrorCode.CONVERSATION_EXPIRED]. */
+class ConversationExpiredException : RuntimeException("This conversation has ended")
+
+/** The paid turns ran out. Mapped to 409 with [ApiErrorCode.CONVERSATION_BLOCK_USED_UP]; nothing was charged. */
+class ConversationBlockUsedUpException : RuntimeException("This conversation's paid turns are used up")
+
+/** Mapped to 409 with [ApiErrorCode.REQUEST_IN_PROGRESS] and a `Retry-After`; nothing was charged again. */
+class RequestInProgressException : RuntimeException("This request is still being worked on")
+
+/** Mapped to 422 with [ApiErrorCode.IDEMPOTENCY_KEY_REUSED]; nothing was charged. */
+class IdempotencyKeyReusedException : RuntimeException("This Idempotency-Key was used for a different request")
 
 /**
  * A third-party service we depend on (Apple, OpenRouter, ...) failed or answered unusably.

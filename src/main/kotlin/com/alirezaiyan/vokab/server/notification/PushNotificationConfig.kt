@@ -2,13 +2,14 @@ package com.alirezaiyan.vokab.server.notification
 
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import java.time.Clock
 
 @Configuration
 class PushNotificationConfig {
     
     @Bean
-    fun notificationMessageBuilder(): NotificationMessageBuilder {
-        return FirebaseNotificationMessageBuilder()
+    fun notificationMessageBuilder(clock: Clock): NotificationMessageBuilder {
+        return FirebaseNotificationMessageBuilder(clock)
     }
     
     @Bean

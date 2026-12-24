@@ -2,10 +2,12 @@ package com.alirezaiyan.vokab.server.ai
 
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.shared.UserFacingException
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 import com.alirezaiyan.vokab.server.study.ProgressStatsDto
+import com.github.benmanes.caffeine.cache.Cache
+import com.github.benmanes.caffeine.cache.Caffeine
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
+import java.time.Duration
 
 private val logger = KotlinLogging.logger {}
 
@@ -16,10 +18,14 @@ private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
  * [UpstreamServiceException] (502).
  */
 @Service
+@Suppress("TooManyFunctions") // one per AI feature, plus prompt blocks and parsing
 class AiService(
     private val aiClient: AiClient,
     private val promptTemplates: PromptTemplates,
 ) {
+    // shortcut: per server and lost on restart; move to a table when deploys or a second server cost real money
+    private val sharedAnswers: Cache<String, String> =
+        Caffeine.newBuilder().maximumSize(MAX_SHARED_ANSWERS).expireAfterWrite(SHARED_ANSWER_TTL).build()
 
     data class DailyInsightContext(
         val stats: ProgressStatsDto,
@@ -29,7 +35,9 @@ class AiService(
         val topDifficultWord: String?,
         val primaryLanguage: String?,
         val sessionCompletionRate: Float?,
-        val currentStreak: Int
+        val currentStreak: Int,
+        /** ISO code of the language to write in; null for English. */
+        val language: String? = null,
     )
 
     fun extractVocabularyFromImage(
@@ -64,7 +72,7 @@ class AiService(
             ),
         )
 
-        val text = aiClient.completeWithImage(imageBase64, prompt, AiOperation.IMAGE_EXTRACTION)
+        val text = aiClient.completeWithImage(imageBase64, prompt, AiOperation.IMAGE_EXTRACTION_TEXT)
             ?: throw UserFacingException("No response from AI. Please try again.")
         unusableExtraction(text)?.let { throw UserFacingException(it) }
         return text
@@ -126,7 +134,7 @@ class AiService(
         else -> null
     }
 
-    fun generateCelebrationInsight(stats: ProgressStatsDto, userName: String?): String {
+    fun generateCelebrationInsight(stats: ProgressStatsDto, userName: String?, language: String? = null): String {
         val prompt = promptTemplates.render(
             Prompt.CELEBRATION_INSIGHT,
             mapOf(
@@ -135,7 +143,7 @@ class AiService(
                 "masteredWords" to stats.level6Count,
             ),
         )
-        return aiClient.complete(prompt, AiOperation.CELEBRATION_INSIGHT)
+        return aiClient.complete(prompt + writeIn(language), AiOperation.CELEBRATION_INSIGHT)
             ?: "Great work today! 🎉 You're building something real."
     }
 
@@ -161,56 +169,55 @@ class AiService(
                 "optionalStats" to optionalStats.joinToString("\n"),
             ),
         )
-        return aiClient.complete(prompt, AiOperation.DAILY_INSIGHT).orFail(AiOperation.DAILY_INSIGHT)
+        return aiClient.complete(prompt + writeIn(ctx.language), AiOperation.DAILY_INSIGHT)
+            .orFail(AiOperation.DAILY_INSIGHT)
     }
 
-    fun generateMilestoneMessage(milestone: MilestoneDetector.MilestoneEvent, userName: String?): String {
-        val prompt = promptTemplates.render(
-            Prompt.MILESTONE_MESSAGE,
-            mapOf("userName" to (userName ?: "A learner"), "milestone" to milestone.description),
-        )
-        return aiClient.complete(prompt, AiOperation.MILESTONE_MESSAGE).orFail(AiOperation.MILESTONE_MESSAGE)
-    }
-
-    fun generateStreakReminderMessage(
-        currentStreak: Int,
-        userName: String?,
-        progressStats: ProgressStatsDto? = null
-    ): String {
-        val progressLines = progressStats?.let {
-            "- Total vocabulary: ${it.totalWords} words\n" +
-                "- Due for review today: ${it.dueCards} cards\n" +
-                "- Words mastered: ${it.level5Count + it.level6Count} words"
-        }.orEmpty()
-        val dueCardsRequirement = progressStats?.dueCards?.takeIf { it > 0 }
-            ?.let { "7. Optionally mention they have $it cards waiting for review" }
-            .orEmpty()
-        val prompt = promptTemplates.render(
-            Prompt.STREAK_REMINDER,
-            mapOf(
-                "userName" to (userName ?: "a learner"),
-                "currentStreak" to currentStreak,
-                "progressLines" to progressLines,
-                "dueCardsRequirement" to dueCardsRequirement,
-            ),
-        )
-        return aiClient.complete(prompt, AiOperation.STREAK_REMINDER)
-            ?: "You have a $currentStreak-day streak! 🔥 Complete your review today to keep it going!"
-    }
+    private fun writeIn(language: String?): String =
+        language?.let { "\nWrite it in the language with code \"$it\". Keep quoted words as they are." }.orEmpty()
 
     fun translateText(text: String, targetLanguage: String): String {
         val prompt = promptTemplates.render(
             Prompt.TRANSLATE,
             mapOf("targetLanguage" to targetLanguage.asPromptLabel(), "text" to text),
         )
-        return aiClient.complete(prompt, AiOperation.TRANSLATION)
+        return completeShared(prompt, AiOperation.TRANSLATION)
             ?: throw UserFacingException("Translation failed. Please try again.")
+    }
+
+    /** For prompts that say nothing about who asks: the same prompt gets the stored answer. */
+    private fun completeShared(prompt: String, operation: AiOperation): String? =
+        // Not cache.get(key) { … }: that would hold a lock on the map for as long as the model takes
+        sharedAnswers.getIfPresent(prompt)
+            ?: aiClient.complete(prompt, operation)?.also { sharedAnswers.put(prompt, it) }
+
+    /** A short example sentence using [word] in [language], with its [nativeLanguage] translation. */
+    fun exampleSentence(
+        word: String,
+        meaning: String,
+        language: String,
+        nativeLanguage: String,
+    ): ExampleSentenceResponse {
+        val prompt = promptTemplates.render(
+            Prompt.EXAMPLE_SENTENCE,
+            mapOf(
+                "word" to word.asPromptLabel(),
+                "meaning" to meaning.asPromptLabel().ifEmpty { "unknown" },
+                "language" to language.asPromptLabel(),
+                "nativeLanguage" to nativeLanguage.asPromptLabel(),
+            ),
+        )
+        val lines = completeShared(prompt, AiOperation.EXAMPLE_SENTENCE).orEmpty()
+            .lines().map { it.trim().trim('"', '„', '“', '”', '«', '»') }.filter { it.isNotEmpty() }
+        val sentence = lines.firstOrNull() ?: throw UserFacingException("No example this time. Please try again.")
+        return ExampleSentenceResponse(sentence = sentence, translation = lines.getOrNull(1).orEmpty())
     }
 
     /**
      * Generates [count] vocabulary items in [targetLanguage] with [nativeLanguage] translations,
      * pitched at [currentLevel], plus some headroom so the caller can drop duplicates and still
-     * reach [count].
+     * reach [count]. [knownWords] are the learner's own, most recent first: the model is told to
+     * leave out the first [MAX_KNOWN_WORDS_IN_PROMPT].
      */
     fun generateVocabularyFromPreferences(
         targetLanguage: String,
@@ -219,6 +226,7 @@ class AiService(
         interests: List<String> = emptyList(),
         preferences: LearnerPreferences = LearnerPreferences(),
         count: Int,
+        knownWords: Set<String> = emptySet(),
     ): List<SuggestVocabularyItemResponse> {
         val requestedCount = count + maxOf(MIN_DEDUP_HEADROOM, count / DEDUP_HEADROOM_DIVISOR)
         logger.info {
@@ -227,16 +235,16 @@ class AiService(
                 "focus=${preferences.focus}, guided=${preferences.isGuided}"
         }
 
+        // An unknown level reads as beginner, which is what every request got before levels were spelled out
+        val level = VocabularyLevel.fromLabel(currentLevel) ?: VocabularyLevel.BEGINNER
         val focusRequirements = if (preferences.isGuided) {
             "4. The learner request below comes first: choose vocabulary that fits it closely, even if " +
-                "that means skipping the balanced mix in rule 3."
+                "that means skipping the topic mix in rule 3, but keep to the level in rule 1."
         } else if (interests.isNotEmpty()) {
             "4. Prioritize vocabulary that is especially relevant to these interests: ${interests.joinToString()}.\n" +
-                "5. Still include some general everyday vocabulary so the set feels balanced for an " +
-                "onboarding experience."
+                "5. Still include some general vocabulary at CEFR ${level.cefr} so the set feels balanced."
         } else {
-            "4. Keep the set balanced for an onboarding experience, covering everyday situations a new " +
-                "learner is likely to face."
+            "4. Keep the set balanced across the topics in rule 3, always at CEFR ${level.cefr}."
         }
         val prompt = promptTemplates.render(
             Prompt.SUGGEST_VOCABULARY,
@@ -244,12 +252,17 @@ class AiService(
                 "requestedCount" to requestedCount,
                 "targetLanguage" to targetLanguage,
                 "currentLevel" to currentLevel,
+                "cefr" to level.cefr,
+                "levelGuidance" to level.guidance,
+                "topicMix" to level.topicMix,
+                "levelExample" to level.example,
                 "nativeLanguage" to nativeLanguage,
                 "interestsLine" to
                     if (interests.isEmpty()) "" else "- Their interests / focus areas: ${interests.joinToString()}",
                 "focusRequirements" to focusRequirements,
                 "focus" to preferences.focus.toPromptBlock(noteField = "optionalShortDescription"),
                 "preferences" to preferences.toPromptBlock(),
+                "knownWords" to knownWordsBlock(knownWords),
             ),
         )
 
@@ -261,6 +274,12 @@ class AiService(
         }
         logger.info { "Generated ${items.size} vocabulary items for $targetLanguage ($currentLevel)" }
         return items.take(requestedCount)
+    }
+
+    private fun knownWordsBlock(words: Set<String>): String {
+        val labels = words.take(MAX_KNOWN_WORDS_IN_PROMPT).map { it.asPromptLabel() }.filter { it.isNotEmpty() }
+        if (labels.isEmpty()) return ""
+        return "The learner already has these words; do not include them:\n${labels.joinToString("; ")}"
     }
 
     private fun String?.orFail(operation: AiOperation): String =
@@ -295,6 +314,11 @@ class AiService(
         /** Extra items asked of the model so dropping duplicates still leaves enough: 20%, at least 3. */
         const val MIN_DEDUP_HEADROOM = 3
         const val DEDUP_HEADROOM_DIVISOR = 5
+
+        /** About 1,000 prompt tokens. Words past it are still dropped from the answer. */
+        const val MAX_KNOWN_WORDS_IN_PROMPT = 200
+        const val MAX_SHARED_ANSWERS = 10_000L
+        val SHARED_ANSWER_TTL: Duration = Duration.ofDays(30)
         val VOCAB_ENTRY = Regex("^[^,]+,[^,]+(?:,[^,]*)?$")
     }
 }

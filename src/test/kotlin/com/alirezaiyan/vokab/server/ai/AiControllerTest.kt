@@ -10,6 +10,8 @@ import com.alirezaiyan.vokab.server.ai.instructions.UserInstruction
 import com.alirezaiyan.vokab.server.credits.CreditAction
 import com.alirezaiyan.vokab.server.credits.CreditCharger
 import com.alirezaiyan.vokab.server.credits.CreditService
+import com.alirezaiyan.vokab.server.credits.PaidRequestRepository
+import com.alirezaiyan.vokab.server.credits.PaidRequests
 import com.alirezaiyan.vokab.server.credits.CreditSpend
 import com.alirezaiyan.vokab.server.shared.ControllerTestSecurityConfig
 import com.alirezaiyan.vokab.server.shared.InsufficientCreditsException
@@ -48,7 +50,7 @@ import java.time.Instant
 
 @WebMvcTest(AiController::class)
 @ActiveProfiles("test")
-@Import(ControllerTestSecurityConfig::class, VocabularySuggestionService::class, CreditCharger::class, InstructionGuard::class)
+@Import(ControllerTestSecurityConfig::class, VocabularySuggestionService::class, CreditCharger::class, PaidRequests::class, InstructionGuard::class)
 class AiControllerTest {
 
     @Autowired
@@ -66,6 +68,9 @@ class AiControllerTest {
     /** Unstubbed, `spend` returns null (a free action), so the real [CreditCharger] runs the work. */
     @MockitoBean
     private lateinit var creditService: CreditService
+
+    @MockitoBean
+    lateinit var paidRequestRepository: PaidRequestRepository
 
 
     @MockitoBean
@@ -102,6 +107,25 @@ class AiControllerTest {
             .andExpect(jsonPath("$.code").value("INSUFFICIENT_CREDITS"))
             .andExpect(jsonPath("$.success").value(false))
         verify(aiService, never()).extractVocabularyFromImage(anyString(), anyString(), anyBoolean(), anyBoolean())
+    }
+
+    @Test
+    fun `a request that is still running answers 409 with Retry-After and charges nothing`() {
+        val bucket = createAllowedBucket()
+        `when`(rateLimitConfig.getImageProcessingBucket(mockUser.id.toString())).thenReturn(bucket)
+
+        // The mocked repository neither creates the row nor finds one: somebody else holds the key
+        mockMvc.perform(
+            post("/api/v1/ai/extract-vocabulary")
+                .with(authentication(auth))
+                .header("Idempotency-Key", "k-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(createExtractVocabularyRequest()))
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("REQUEST_IN_PROGRESS"))
+            .andExpect(header().exists("Retry-After"))
+        verifyNoInteractions(creditService)
     }
 
     @Test
@@ -193,7 +217,7 @@ class AiControllerTest {
             .andExpect(status().isBadGateway)
             .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"))
             .andExpect(jsonPath("$.message").value("A service we depend on is unavailable. Please try again shortly."))
-        verify(creditService).refund(spend)
+        verify(creditService).refund(spend.userId, spend.transactionId)
     }
 
     // ── GET /api/v1/ai/generate-insight ──────────────────────────────────────
@@ -425,6 +449,7 @@ class AiControllerTest {
             nativeLanguage = "English",
             interests = emptyList(),
             count = 50,
+            knownWords = existingKeys,
         )).thenReturn(rawItems)
 
         val request = createSuggestVocabularyRequest()
@@ -547,7 +572,7 @@ class AiControllerTest {
         )
             .andExpect(status().isBadGateway)
             .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"))
-        verify(creditService).refund(spend)
+        verify(creditService).refund(spend.userId, spend.transactionId)
     }
 
     @Test
@@ -568,7 +593,7 @@ class AiControllerTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.items.length()").value(0))
-        verify(creditService).refund(spend)
+        verify(creditService).refund(spend.userId, spend.transactionId)
     }
 
     private fun createExtractVocabularyRequest(

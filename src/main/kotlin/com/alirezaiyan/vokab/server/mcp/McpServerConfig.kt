@@ -60,6 +60,6 @@ internal fun McpTransportContext.clientId(): String = get(McpServerConfig.CLIENT
 /** The caller's user id, once the learner granted [scope] to this client. Fails the tool call otherwise. */
 internal fun McpTransportContext.userIdWithScope(scope: String): Long {
     val granted = get(McpServerConfig.SCOPES) as? Set<*> ?: emptySet<Any>()
-    check(scope in granted) { "This app wasn't given \"$scope\" access. Reconnect it to Lexicon to grant it." }
+    check(scope in granted) { "This app wasn't given \"$scope\" access. Reconnect it to Hamava to grant it." }
     return userId()
 }

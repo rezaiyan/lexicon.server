@@ -140,7 +140,7 @@ class SupportServiceIntegrationTest {
         assertEquals("On it!", messages.last().body)
         assertEquals(listOf(7L), relay.acknowledged)
         verify(pushNotificationService).sendNotificationToUser(
-            user.requireId(), "Lexicon Support", "On it!", mapOf("type" to SUPPORT_REPLY_PUSH_TYPE), null, NotificationCategory.SYSTEM,
+            user.requireId(), "Hamava Support", "On it!", mapOf("type" to SUPPORT_REPLY_PUSH_TYPE), null, NotificationCategory.SYSTEM,
         )
     }
 

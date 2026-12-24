@@ -31,8 +31,8 @@ description = "Lexicon Server Application"
 extra["kotlin.version"] = libs.versions.kotlin.asProvider().get()
 // Security fixes newer than the Spring Boot BOM ships (found by the Trivy image scan in CI). Drop
 // each override once the BOM catches up.
-// Boot 4.1.1 ships Tomcat 11.0.24: CVE-2026-65182, CVE-2026-65905, CVE-2026-68525 (critical), fixed in 11.0.25
-extra["tomcat.version"] = "11.0.27"
+// Boot 4.1.3 ships Tomcat 11.0.27: CVE-2026-118028 (critical), fixed in 11.0.29
+extra["tomcat.version"] = "11.0.29"
 // Boot 4.1.1 ships Jackson 3.1.5: GHSA-p6pp-m3f8-5c89, GHSA-7hhh-6rmp-j9qf (high), fixed in 3.1.7
 extra["jackson-bom.version"] = "3.1.8"
 // Jackson 2 is still used by firebase-admin, jjwt and the MCP SDK (the app itself is on Jackson 3)

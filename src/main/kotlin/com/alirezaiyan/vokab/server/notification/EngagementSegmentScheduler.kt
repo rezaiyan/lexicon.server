@@ -1,15 +1,17 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.shared.bestEffort
+import com.alirezaiyan.vokab.server.shared.forEachConcurrently
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.notification.EngagementSegmentService.EngagementSegment
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Clock
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.atomic.AtomicInteger
 import com.alirezaiyan.vokab.server.user.requireId
 import com.alirezaiyan.vokab.server.study.UserProgressService
 
@@ -35,28 +37,32 @@ class EngagementSegmentScheduler(
     private val aiCacheDays = 7L
 
     fun refreshAll(users: List<User>) {
-        var segmentUpdated = 0
-        var aiRefreshed = 0
-        var aiSkipped = 0
+        val segmentUpdated = AtomicInteger()
+        val aiRefreshed = AtomicInteger()
+        val aiSkipped = AtomicInteger()
+        // Every other scheduled job waits for this one; whoever isn't asked about tonight is tomorrow
+        val aiDeadline = Instant.now(clock).plus(AI_TIME_LIMIT)
 
-        for (user in users) {
+        users.forEachConcurrently(PARALLELISM) { user ->
             runCatching {
                 val userId = user.id ?: return@runCatching
                 val segment = engagementSegmentService.computeSegment(userId)
                 saveSegment(userId, segment)
-                segmentUpdated++
+                segmentUpdated.incrementAndGet()
 
                 val isColdOrDormant = segment == EngagementSegment.COLD ||
                     segment == EngagementSegment.DORMANT
 
-                if (isColdOrDormant && needsAiRefresh(userId)) {
+                if (isColdOrDormant && Instant.now(clock).isBefore(aiDeadline) && needsAiRefresh(userId)) {
                     val context = buildContext(user, segment)
                     // AI call — intentionally outside any transaction
                     val advice = notificationAiAdvisor.advise(context)
-                    saveAiAdvice(userId, advice)
-                    aiRefreshed++
+                    if (advice != null) {
+                        saveAiAdvice(userId, advice)
+                        aiRefreshed.incrementAndGet()
+                    }
                 } else if (isColdOrDormant) {
-                    aiSkipped++
+                    aiSkipped.incrementAndGet()
                 }
             }.onFailure { e ->
                 logger.warn(e) { "Segment refresh failed for user=${user.id}" }
@@ -123,5 +129,11 @@ class EngagementSegmentScheduler(
                     "interval=${advice.intervalDays}d, hint=${advice.contentHint}"
             }
         }
+    }
+
+    private companion object {
+        /** Below the database pool's 10, so requests still get a connection. */
+        const val PARALLELISM = 6
+        val AI_TIME_LIMIT: Duration = Duration.ofMinutes(20)
     }
 }

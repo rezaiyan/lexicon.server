@@ -29,6 +29,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.core.OAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
 import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtClaimNames
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
@@ -48,6 +49,7 @@ import org.springframework.security.oauth2.server.authorization.token.Delegating
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder
 import org.springframework.security.web.AuthenticationEntryPoint
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.access.intercept.AuthorizationFilter
@@ -70,7 +72,7 @@ import java.time.Clock
 @ConditionalOnProperty("spring.ai.mcp.server.enabled", havingValue = "true")
 class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
 
-    private val issuer get() = appProperties.mcp.issuer.trimEnd('/')
+    private val issuers by lazy { McpIssuers(appProperties.mcp) }
     private val signingKey: RSAKey by lazy { McpSigningKey.loadOrCreate(appProperties.mcp.signingKeyPath) }
 
     @Bean
@@ -84,8 +86,8 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
         clock: Clock,
     ): SecurityFilterChain {
         val authorizationServer = OAuth2AuthorizationServerConfigurer()
-        val resource = McpResourceParameter(mcpResource())
-        val responses = McpAuthorizationResponses(issuer)
+        val resource = McpResourceParameter(issuers.resources)
+        val responses = McpAuthorizationResponses()
         val publicRefresh = PublicClientRefreshAuthentication(clients)
         val jwtGenerator = JwtGenerator(NimbusJwtEncoder(jwkSource)).apply { setJwtCustomizer(tokenCustomizer) }
         http
@@ -99,6 +101,7 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
                 server.tokenGenerator(DelegatingOAuth2TokenGenerator(jwtGenerator, McpRefreshTokenGenerator(clock)))
                 server.authorizationServerMetadataEndpoint { endpoint ->
                     endpoint.authorizationServerMetadataCustomizer { metadata ->
+                        val issuer = AuthorizationServerContextHolder.getContext().issuer
                         metadata.clientRegistrationEndpoint("$issuer$REGISTRATION_PATH")
                         metadata.scopes { it.addAll(McpScopes.ALL) }
                         // Public clients (PKCE, no secret) are supported; SAS just doesn't advertise it
@@ -157,15 +160,14 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
         objectMapper: ObjectMapper,
         rateLimits: RateLimitConfig,
     ): SecurityFilterChain {
-        val resourceMetadataUrl = "$issuer$PROTECTED_RESOURCE_METADATA_PATH$MCP_PATH"
-        val entryPoint = McpBearerEntryPoint(resourceMetadataUrl)
+        val entryPoint = McpBearerEntryPoint(issuers::resourceMetadataUrl)
         http
             .securityMatcher(MCP_PATH, "$MCP_PATH/**")
             .addFilterBefore(
-                McpOriginFilter(issuer, appProperties.mcp.allowedOrigins),
+                McpOriginFilter(issuers.all + appProperties.mcp.allowedOrigins),
                 DisableEncodeUrlFilter::class.java,
             )
-            .addFilterAfter(McpScopeFilter(objectMapper, resourceMetadataUrl), AuthorizationFilter::class.java)
+            .addFilterAfter(McpScopeFilter(objectMapper, issuers::resourceMetadataUrl), AuthorizationFilter::class.java)
             .addFilterAfter(McpRateLimitFilter(rateLimits::getMcpCallBucket), McpScopeFilter::class.java)
             .csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
@@ -215,21 +217,19 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
     @Bean
     fun mcpJwkSource(): JWKSource<SecurityContext> = ImmutableJWKSet(JWKSet(signingKey))
 
+    /** No fixed issuer: SAS then uses the address the request came in on, see [McpIssuers]. */
     @Bean
-    fun authorizationServerSettings(): AuthorizationServerSettings =
-        AuthorizationServerSettings.builder().issuer(issuer).build()
+    fun authorizationServerSettings(): AuthorizationServerSettings = AuthorizationServerSettings.builder().build()
 
     /** Access tokens are for `/mcp` only: the audience the resource server insists on. */
     @Bean
     fun mcpTokenCustomizer(): OAuth2TokenCustomizer<JwtEncodingContext> = OAuth2TokenCustomizer { context ->
         if (context.tokenType == OAuth2TokenType.ACCESS_TOKEN) {
-            context.claims.audience(listOf(mcpResource()))
+            context.claims.audience(listOf(McpIssuers.resourceOf(context.authorizationServerContext.issuer)))
             // RFC 9068: which client the token was issued to (audit log, rate limits)
             context.claims.claim(CLIENT_ID_CLAIM, context.registeredClient.clientId)
         }
     }
-
-    private fun mcpResource() = "$issuer$MCP_PATH"
 
     private fun mcpJwtDecoder(
         authorizationService: OAuth2AuthorizationService,
@@ -237,8 +237,11 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
     ): JwtDecoder = NimbusJwtDecoder.withPublicKey(signingKey.toRSAPublicKey()).build().apply {
         setJwtValidator(
             DelegatingOAuth2TokenValidator(
-                JwtValidators.createDefaultWithIssuer(issuer),
-                validator("Token is not for $MCP_PATH") { mcpResource() in it.audience.orEmpty() },
+                JwtValidators.createDefault(),
+                validator("Token is not from this server") { it.getClaimAsString(JwtClaimNames.ISS) in issuers.all },
+                validator("Token is not for $MCP_PATH") { jwt ->
+                    jwt.audience.orEmpty().any { it in issuers.resources }
+                },
                 // Revoked grants (disconnected apps) fail at once, not when the token expires
                 validator("Token was revoked") { jwt ->
                     authorizationService.findByToken(jwt.tokenValue, OAuth2TokenType.ACCESS_TOKEN)
@@ -272,7 +275,9 @@ class McpAuthorizationServerConfig(private val appProperties: AppProperties) {
  * 401 for `/mcp` that tells the client where to start OAuth (RFC 9728): `resource_metadata` names
  * the protected-resource document, which names our authorization server.
  */
-private class McpBearerEntryPoint(private val resourceMetadataUrl: String) : AuthenticationEntryPoint {
+private class McpBearerEntryPoint(
+    private val resourceMetadataUrl: (HttpServletRequest) -> String,
+) : AuthenticationEntryPoint {
     override fun commence(
         request: HttpServletRequest,
         response: HttpServletResponse,
@@ -280,7 +285,7 @@ private class McpBearerEntryPoint(private val resourceMetadataUrl: String) : Aut
     ) {
         val error = (exception as? OAuth2AuthenticationException)?.error
         val params = buildList {
-            add("""resource_metadata="$resourceMetadataUrl"""")
+            add("""resource_metadata="${resourceMetadataUrl(request)}"""")
             // Which scopes to ask for (MCP scope selection): everything the tools can use
             add("""scope="${McpScopes.asParameter(McpScopes.ALL)}"""")
             if (error != null) {

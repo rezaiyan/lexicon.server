@@ -1,5 +1,7 @@
 package com.alirezaiyan.vokab.server.notification.rescue
 
+import com.alirezaiyan.vokab.server.notification.PushTexts
+
 /** Copy for a rescue, from the AI or a template. */
 data class RescueCopy(
     val angle: String,
@@ -29,17 +31,17 @@ object RescueFallback {
         return (near.take(2) + weak + near.drop(2)).map { it.wordId }
     }
 
-    fun copy(pool: RescuePool, picks: List<Long>): RescueCopy {
+    fun copy(pool: RescuePool, picks: List<Long>, texts: PushTexts = PushTexts.ENGLISH): RescueCopy {
         val weakWord = pool.weak.first { it.wordId in picks }.text
-        val title = "$weakWord wants a rematch".takeIf { RescueCopyLinter.graphemes(it) <= RescueCopyLinter.TITLE_MAX }
-            ?: "A rematch is waiting"
+        val title = texts["rescue.title", weakWord]
+            .takeIf { RescueCopyLinter.graphemes(it) <= RescueCopyLinter.TITLE_MAX }
+            ?: texts["rescue.title.any"]
         return RescueCopy(
             angle = "rematch",
             title = title,
-            body = "${picks.size} words, about ${RescueFactSheetBuilder.EST_MINUTES} min. " +
-                "Most of them you already know.",
-            outroWin = "$weakWord: cracked. Nice comeback.",
-            outroSoft = "${picks.size} words back in rotation. $weakWord will come round again soon.",
+            body = texts.count("size", picks.size, RescueFactSheetBuilder.EST_MINUTES) + " " + texts["rescue.known"],
+            outroWin = texts["rescue.win", weakWord],
+            outroSoft = texts["rescue.soft", picks.size, weakWord],
         )
     }
 }

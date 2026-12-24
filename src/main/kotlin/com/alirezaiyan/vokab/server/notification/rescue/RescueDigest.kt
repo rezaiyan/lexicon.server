@@ -1,15 +1,18 @@
 package com.alirezaiyan.vokab.server.notification.rescue
 
 import com.alirezaiyan.vokab.server.notification.NotificationChannel
+import com.alirezaiyan.vokab.server.notification.PushWeekQueries
+import com.alirezaiyan.vokab.server.shared.AdminTopic
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 
-/** Weekly Telegram summary of the rescue autopilot, so nobody has to open the admin page to know it works. */
+/** Weekly Telegram summary of all pushes and the rescue autopilot, so nobody has to open the admin page. */
 @Service
 class RescueDigest(
+    private val pushWeekQueries: PushWeekQueries,
     private val funnelQueries: RescueFunnelQueries,
     private val guardQueries: RescueGuardQueries,
     private val guard: RescueGuard,
@@ -17,10 +20,27 @@ class RescueDigest(
     private val clock: Clock,
 ) {
     fun send() {
-        adminChannel.send("📬 Comeback rescue, last $DAYS days", body())
+        adminChannel.send(
+            AdminTopic.DIGESTS,
+            "📬 Pushes, last $DAYS days",
+            "${pushes()}\n\nComeback rescue\n${rescues()}",
+        )
     }
 
-    private fun body(): String {
+    private fun pushes(): String {
+        // Ends a day ago, so every push counted had its full 24 hours
+        val to = Instant.now(clock).minus(Duration.ofDays(1))
+        val types = pushWeekQueries.byType(to.minus(Duration.ofDays(DAYS)), to)
+        if (types.isEmpty()) return "None sent."
+        val total = "All: ${types.sumOf { it.sent }} sent, ${types.sumOf { it.opened }} opened, " +
+            "${types.sumOf { it.studied24h }} studied within 24h"
+        val perType = types.map {
+            "${it.type}: ${it.sent} to ${it.learners}, ${it.opened} opened, ${it.studied24h} studied"
+        }
+        return (listOf(total) + perType).joinToString("\n")
+    }
+
+    private fun rescues(): String {
         // Last full week: today's plans haven't gone out yet
         val rows = funnelQueries.funnel(DAYS.toInt(), LocalDate.now(clock).minusDays(1))
         val optOuts = guardQueries.optOutsAfterRescue(Instant.now(clock).minus(Duration.ofDays(DAYS)))

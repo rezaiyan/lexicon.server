@@ -25,7 +25,6 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPat
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 
 class AiServiceTest {
 
@@ -36,7 +35,7 @@ class AiServiceTest {
     private val builder = RestClient.builder()
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val service = AiService(
-        OpenRouterClient(builder, appProperties(), meterRegistry, AiCallTracker(fixedClock())) { _, _, _ -> },
+        OpenRouterClient(builder, appProperties(), meterRegistry, AiCallTracker(fixedClock()), { _, _, _ -> }) {},
         PromptTemplates(),
     )
 
@@ -97,43 +96,26 @@ class AiServiceTest {
     // ── notification copy: fallback on an empty answer ───────────────────────
 
     @Test
-    fun `celebration and streak reminder fall back to fixed copy on an empty answer`() {
-        repeat(2) { expectChat().andRespond(json("""{"choices":[]}""")) }
+    fun `celebration falls back to fixed copy on an empty answer`() {
+        expectChat().andRespond(json("""{"choices":[]}"""))
 
         assertEquals("Great work today! 🎉 You're building something real.", service.generateCelebrationInsight(stats(), null))
-        assertEquals(
-            "You have a 7-day streak! 🔥 Complete your review today to keep it going!",
-            service.generateStreakReminderMessage(7, "Ali"),
-        )
-    }
-
-    @Test
-    fun `streak reminder includes progress stats only when provided`() {
-        expectChat().andExpect(promptContains("Due for review today: 10 cards")).andRespond(answer("Go!"))
-        expectChat().andExpect(content().string(not(containsString("Due for review today")))).andRespond(answer("Go!"))
-
-        assertEquals("Go!", service.generateStreakReminderMessage(7, "Ali", stats()))
-        assertEquals("Go!", service.generateStreakReminderMessage(7, "Ali"))
-        server.verify()
     }
 
     // ── insights: fail on an empty answer ─────────────────────────────────────
 
     @Test
-    fun `daily insight and milestone message return the answer`() {
+    fun `daily insight returns the answer`() {
         expectChat().andExpect(promptContains("Schadenfreude")).andRespond(answer("Nice work on Schadenfreude 🎯"))
-        expectChat().andExpect(promptContains("100 words")).andRespond(answer("Big milestone 🏆"))
 
         assertEquals("Nice work on Schadenfreude 🎯", service.generateDailyInsight(insightContext()))
-        assertEquals("Big milestone 🏆", service.generateMilestoneMessage(milestone(), null))
     }
 
     @Test
-    fun `daily insight and milestone message throw on an empty answer`() {
-        repeat(2) { expectChat().andRespond(json("""{"choices":[]}""")) }
+    fun `daily insight throws on an empty answer`() {
+        expectChat().andRespond(json("""{"choices":[]}"""))
 
         assertThrows<UpstreamServiceException> { service.generateDailyInsight(insightContext()) }
-        assertThrows<UpstreamServiceException> { service.generateMilestoneMessage(milestone(), "Ali") }
     }
 
     // ── translateText ─────────────────────────────────────────────────────────
@@ -143,6 +125,26 @@ class AiServiceTest {
         expectChat().andRespond(answer(""))
 
         assertThrows<UserFacingException> { service.translateText("Hello", "German") }
+    }
+
+    // ── exampleSentence ───────────────────────────────────────────────────────
+
+    @Test
+    fun `exampleSentence reads the sentence and its translation and strips quotes`() {
+        expectChat().andExpect(promptContains("verpassen"))
+            .andRespond(answer("\n„Ich habe den Zug verpasst.“\nI missed the train.\n"))
+
+        val example = service.exampleSentence("verpassen", "to miss", "German", "English")
+
+        assertEquals("Ich habe den Zug verpasst.", example.sentence)
+        assertEquals("I missed the train.", example.translation)
+    }
+
+    @Test
+    fun `exampleSentence reports an empty answer to the user`() {
+        expectChat().andRespond(answer(""))
+
+        assertThrows<UserFacingException> { service.exampleSentence("verpassen", "", "German", "English") }
     }
 
     // ── generateVocabularyFromPreferences ─────────────────────────────────────
@@ -216,7 +218,56 @@ class AiServiceTest {
         server.verify()
     }
 
-    // ── extractWordsFromImage (v2) ────────────────────────────────────────────
+    @Test
+    fun `generateVocabularyFromPreferences pitches intermediate at B1-B2 and rules out beginner words`() {
+        expectChat()
+            .andExpect(promptContains("Every item must be at CEFR B1-B2 level"))
+            .andExpect(promptContains("Do NOT include A1-A2 vocabulary: no greetings"))
+            .andExpect(promptContains("remove every item a B1-B2 learner would already know"))
+            .andExpect(content().string(not(containsString("Hallo,hello"))))
+            .andExpect(content().string(not(containsString("Guten Morgen"))))
+            .andExpect(content().string(not(containsString("greetings, numbers, time, family"))))
+            .andRespond(answer("die Verantwortung,responsibility"))
+
+        service.generateVocabularyFromPreferences("German", "intermediate", "English", count = 50)
+        server.verify()
+    }
+
+    @Test
+    fun `generateVocabularyFromPreferences pitches advanced at C1-C2 and rules out everything below B2`() {
+        expectChat()
+            .andExpect(promptContains("Every item must be at CEFR C1-C2 level"))
+            .andExpect(promptContains("Do NOT include anything at A1-B2 level"))
+            .andExpect(content().string(not(containsString("Hallo,hello"))))
+            .andRespond(answer("die Nachhaltigkeit,sustainability"))
+
+        service.generateVocabularyFromPreferences("German", "advanced", "English", count = 50)
+        server.verify()
+    }
+
+    @Test
+    fun `generateVocabularyFromPreferences keeps beginner on core A1-A2 vocabulary`() {
+        expectChat()
+            .andExpect(promptContains("Every item must be at CEFR A1-A2 level"))
+            .andExpect(promptContains("greetings, numbers, time, family"))
+            .andRespond(answer("Hallo,hello"))
+
+        service.generateVocabularyFromPreferences("German", "beginner", "English", count = 50)
+        server.verify()
+    }
+
+    @Test
+    fun `generateVocabularyFromPreferences keeps the level when the learner adds interests`() {
+        expectChat()
+            .andExpect(promptContains("Still include some general vocabulary at CEFR B1-B2"))
+            .andExpect(content().string(not(containsString("new learner"))))
+            .andRespond(answer("die Verantwortung,responsibility"))
+
+        service.generateVocabularyFromPreferences("German", "intermediate", "English", listOf("work"), count = 50)
+        server.verify()
+    }
+
+    // ── extractWordsFromImage (v2)────────────────────────────────────────────
 
     @Test
     fun `extractWordsFromImage adds quick picks and the screened request before the output format`() {
@@ -332,9 +383,5 @@ class AiServiceTest {
         primaryLanguage = "German",
         sessionCompletionRate = 0.85f,
         currentStreak = 3,
-    )
-
-    private fun milestone() = MilestoneDetector.MilestoneEvent(
-        type = "words", title = "100 words!", description = "100 words", value = 100,
     )
 }

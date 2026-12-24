@@ -30,7 +30,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should return AiAdvice for valid motivate response`() {
         val raw = """{"action":"motivate","intervalDays":4,"contentHint":"loss_aversion"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("motivate", result.action)
         assertEquals(4, result.intervalDays)
@@ -41,7 +41,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should return AiAdvice for valid pause response`() {
         val raw = """{"action":"pause","intervalDays":7,"contentHint":null}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("pause", result.action)
         assertEquals(7, result.intervalDays)
@@ -52,7 +52,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should return AiAdvice for valid send response`() {
         val raw = """{"action":"send","intervalDays":2,"contentHint":null}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("send", result.action)
         assertEquals(2, result.intervalDays)
@@ -63,7 +63,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should normalise action to lowercase`() {
         val raw = """{"action":"MOTIVATE","intervalDays":3,"contentHint":"curiosity"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("motivate", result.action)
     }
@@ -72,7 +72,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should normalise contentHint to lowercase`() {
         val raw = """{"action":"motivate","intervalDays":3,"contentHint":"LOSS_AVERSION"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("loss_aversion", result.contentHint)
     }
@@ -83,7 +83,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should clamp intervalDays below 1 to 1`() {
         val raw = """{"action":"pause","intervalDays":0,"contentHint":null}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals(1, result.intervalDays)
     }
@@ -92,7 +92,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should clamp intervalDays above 14 to 14`() {
         val raw = """{"action":"pause","intervalDays":30,"contentHint":null}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals(14, result.intervalDays)
     }
@@ -100,21 +100,19 @@ class NotificationAiAdvisorTest {
     // ── parseResponse: unknown values fall back ───────────────────────────────────
 
     @Test
-    fun `parseResponse should return defaultAdvice when action is unknown`() {
+    fun `parseResponse should return null when action is unknown`() {
         val raw = """{"action":"explode","intervalDays":5,"contentHint":null}"""
 
         val result = advisor.parseResponse(raw, userId = 1L)
 
-        assertEquals("send", result.action)
-        assertEquals(3, result.intervalDays)
-        assertNull(result.contentHint)
+        assertNull(result)
     }
 
     @Test
     fun `parseResponse should fall back to curiosity when contentHint is unknown`() {
         val raw = """{"action":"motivate","intervalDays":4,"contentHint":"bribe_them"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("motivate", result.action)
         assertEquals("curiosity", result.contentHint)
@@ -124,7 +122,7 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should set contentHint to null for pause action regardless of AI response`() {
         val raw = """{"action":"pause","intervalDays":5,"contentHint":"loss_aversion"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("pause", result.action)
         assertNull(result.contentHint)
@@ -134,62 +132,60 @@ class NotificationAiAdvisorTest {
     fun `parseResponse should set contentHint to null for send action`() {
         val raw = """{"action":"send","intervalDays":2,"contentHint":"curiosity"}"""
 
-        val result = advisor.parseResponse(raw, userId = 1L)
+        val result = advisor.parseResponse(raw, userId = 1L)!!
 
         assertEquals("send", result.action)
         assertNull(result.contentHint)
+    }
+
+    @Test
+    fun `parseResponse should read JSON inside a code fence`() {
+        val raw = "```json\n{\"action\":\"pause\",\"intervalDays\":5,\"contentHint\":null}\n```"
+
+        assertEquals(NotificationAiAdvisor.AiAdvice("pause", 5, null), advisor.parseResponse(raw, userId = 1L))
     }
 
     // ── parseResponse: malformed JSON ────────────────────────────────────────────
 
     @Test
-    fun `parseResponse should return defaultAdvice when JSON is invalid`() {
+    fun `parseResponse should return null when JSON is invalid`() {
         val raw = "not json at all"
 
         val result = advisor.parseResponse(raw, userId = 1L)
 
-        assertEquals("send", result.action)
-        assertEquals(3, result.intervalDays)
-        assertNull(result.contentHint)
+        assertNull(result)
     }
 
     @Test
-    fun `parseResponse should return defaultAdvice when JSON is empty object`() {
-        // empty object → AiResponse defaults: action="send", intervalDays=3
+    fun `parseResponse should return null when JSON is empty object`() {
         val raw = "{}"
 
         val result = advisor.parseResponse(raw, userId = 1L)
 
-        assertEquals("send", result.action)
-        assertEquals(3, result.intervalDays)
+        assertNull(result)
     }
 
     // ── advise: fallback when OpenRouter fails ────────────────────────────────────
 
     @Test
-    fun `advise should return defaultAdvice when OpenRouter is unavailable`() {
+    fun `advise should return null when OpenRouter is unavailable`() {
         every { aiClient.complete(any(), any()) } throws UpstreamServiceException("OpenRouter down")
 
-        val context = testContext()
-        val result = advisor.advise(context)
-
-        assertEquals("send", result.action)
-        assertEquals(3, result.intervalDays)
-        assertNull(result.contentHint)
+        assertNull(advisor.advise(testContext()))
     }
 
     @Test
-    fun `advise should return defaultAdvice when OpenRouter returns no text`() {
+    fun `advise should return null when OpenRouter returns no text`() {
         every { aiClient.complete(any(), any()) } returns null
 
-        assertEquals("send", advisor.advise(testContext()).action)
+        assertNull(advisor.advise(testContext()))
     }
 
     @Test
     fun `advise should return valid advice when OpenRouter returns good JSON`() {
         every { aiClient.complete(any(), any()) } returns """{"action":"motivate","intervalDays":5,"contentHint":"fresh_start"}"""
 
-        val result = advisor.advise(testContext())
+        val result = advisor.advise(testContext())!!
 
         assertEquals("motivate", result.action)
         assertEquals(5, result.intervalDays)

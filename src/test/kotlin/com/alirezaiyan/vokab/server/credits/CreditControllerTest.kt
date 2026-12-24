@@ -27,6 +27,8 @@ class CreditControllerTest {
 
     @MockitoBean private lateinit var creditService: CreditService
 
+    @MockitoBean private lateinit var studyCredits: StudyCredits
+
     private val auth = UsernamePasswordAuthenticationToken(AuthUser(4), null, emptyList())
 
     @Test
@@ -41,6 +43,10 @@ class CreditControllerTest {
             )
         )
 
+        `when`(studyCredits.progress(4)).thenReturn(
+            StudyReward(credits = 1, earnedToday = true, earnedThisMonth = 5, monthlyLimit = 12)
+        )
+
         mockMvc.perform(get("/api/v1/credits").with(authentication(auth)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.balance").value(17))
@@ -49,10 +55,15 @@ class CreditControllerTest {
             .andExpect(jsonPath("$.data.bonusBalance").value(15))
             .andExpect(jsonPath("$.data.periodEndsAt").value("2026-11-09T10:00:00Z"))
             .andExpect(jsonPath("$.data.tier").value("FREE"))
-            .andExpect(jsonPath("$.data.costs.PHOTO_EXTRACTION").value(4))
-            .andExpect(jsonPath("$.data.costs.PHOTO_EXTRACTION_GUIDED").value(4))
-            .andExpect(jsonPath("$.data.costs.AI_SUGGESTION").value(3))
-            .andExpect(jsonPath("$.data.costs.AI_SUGGESTION_GUIDED").value(3))
+            .andExpect(jsonPath("$.data.costs.PHOTO_EXTRACTION").value(3))
+            .andExpect(jsonPath("$.data.costs.PHOTO_EXTRACTION_GUIDED").value(3))
+            .andExpect(jsonPath("$.data.costs.AI_SUGGESTION").value(2))
+            .andExpect(jsonPath("$.data.costs.AI_SUGGESTION_GUIDED").value(2))
+            .andExpect(jsonPath("$.data.costs.CONVERSATION_BLOCK").value(15))
             .andExpect(jsonPath("$.data.monthlyAllowances.PREMIUM").value(300))
+            .andExpect(jsonPath("$.data.studyReward.credits").value(1))
+            .andExpect(jsonPath("$.data.studyReward.earnedToday").value(true))
+            .andExpect(jsonPath("$.data.studyReward.earnedThisMonth").value(5))
+            .andExpect(jsonPath("$.data.studyReward.monthlyLimit").value(12))
     }
 }

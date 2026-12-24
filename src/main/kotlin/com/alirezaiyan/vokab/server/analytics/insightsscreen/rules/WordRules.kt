@@ -9,22 +9,23 @@ import com.alirezaiyan.vokab.server.analytics.insightsscreen.MASTERED_LEVEL
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.MAX_ACTION_WORDS
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.WordRef
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.card
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.countText
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.gatedAccuracyPct
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.lastDays
-import com.alirezaiyan.vokab.server.analytics.insightsscreen.plural
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.reviewsIn
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.stageBuckets
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.text
 import kotlin.math.roundToInt
 import org.springframework.stereotype.Component
 
 private const val RECENT_DAYS = 7L
 private const val MIN_WORDS = 3
 
-private fun reviewWords(words: List<WordRef>): CoachActionDto {
+private fun LearnerSnapshot.reviewWords(words: List<WordRef>): CoachActionDto {
     val capped = words.take(MAX_ACTION_WORDS)
     return CoachActionDto(
         CoachActionKind.REVIEW_WORDS,
-        label = "Review ${plural(capped.size, "word")}",
+        label = countText("action.reviewWords", capped.size),
         wordIds = capped.map { it.id },
     )
 }
@@ -47,9 +48,9 @@ class SlippingWordsRule : CoachRule {
         if (slipping.size < MIN_WORDS) return null
         return card(
             snapshot,
-            title = "${plural(slipping.size, "word")} need a refresh",
-            body = "They dropped a stage this week. A quick review locks them back in.",
-            action = reviewWords(slipping),
+            title = snapshot.countText("coach.slippingWords.title", slipping.size),
+            body = snapshot.text("coach.slippingWords.body"),
+            action = snapshot.reviewWords(slipping),
             words = slipping,
         )
     }
@@ -68,9 +69,9 @@ class DifficultWordsRule : CoachRule {
         if (hard.size < MIN_WORDS) return null
         return card(
             snapshot,
-            title = "${plural(hard.size, "word")} keep tripping you up",
-            body = "You get these right less than half the time. One focused session helps.",
-            action = reviewWords(hard),
+            title = snapshot.countText("coach.difficultWords.title", hard.size),
+            body = snapshot.text("coach.difficultWords.body"),
+            action = snapshot.reviewWords(hard),
             words = hard,
         )
     }
@@ -102,9 +103,9 @@ class LevelBottleneckRule : CoachRule {
             .map { WordRef(it.wordId, it.wordText) }
         return card(
             snapshot,
-            title = "Stage $stage words are sticking less",
-            body = "You pass $rate% of reviews at this stage, compared with $others% at other stages.",
-            action = reviewWords(words),
+            title = snapshot.text("coach.levelBottleneck.title", stage),
+            body = snapshot.text("coach.levelBottleneck.body", rate, others),
+            action = snapshot.reviewWords(words),
             words = words,
         )
     }
@@ -129,8 +130,8 @@ class ComebackWinRule : CoachRule {
         if (wins.isEmpty()) return null
         return card(
             snapshot,
-            title = plural(wins.size, "comeback word"),
-            body = "Words you once struggled with are now mastered. That's real progress.",
+            title = snapshot.countText("coach.comebackWin.title", wins.size),
+            body = snapshot.text("coach.comebackWin.body"),
             action = CoachActionDto(CoachActionKind.NONE),
             words = wins,
         )

@@ -3,6 +3,7 @@ package com.alirezaiyan.vokab.server.notification
 import com.alirezaiyan.vokab.server.shared.AuthUser
 import com.alirezaiyan.vokab.server.shared.ApiResponse
 import jakarta.validation.Valid
+import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
@@ -16,9 +17,10 @@ class PushNotificationController(
     @PostMapping("/register-token")
     fun registerPushToken(
         @AuthenticationPrincipal user: AuthUser,
-        @Valid @RequestBody request: RegisterPushTokenRequest
+        @Valid @RequestBody request: RegisterPushTokenRequest,
+        @RequestHeader(HttpHeaders.ACCEPT_LANGUAGE, required = false) acceptLanguage: String?,
     ): ResponseEntity<ApiResponse<Unit>> {
-        return handler.registerToken(user.id, request)
+        return handler.registerToken(user.id, request, acceptLanguage)
     }
     
     @DeleteMapping("/token/{token}")

@@ -16,6 +16,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.core.OAuth2RefreshToken
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
 import org.springframework.security.oauth2.core.endpoint.PkceParameterNames
+import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext
@@ -109,13 +110,13 @@ internal object McpAuthorizationRequestChecks {
 }
 
 /**
- * The `resource` parameter (RFC 8707). We protect exactly one resource, `/mcp`, and only issue
+ * The `resource` parameter (RFC 8707). We protect exactly one resource, `/mcp` (on each of our addresses), and only issue
  * tokens for it; a client asking for anything else gets `invalid_target` instead of a token it
  * would then send somewhere it doesn't work.
  */
-internal class McpResourceParameter(private val mcpResource: String) {
+internal class McpResourceParameter(private val mcpResources: Collection<String>) {
 
-    fun accepts(value: Any?): Boolean = valuesOf(value).all { it.trimEnd('/') == mcpResource }
+    fun accepts(value: Any?): Boolean = valuesOf(value).all { it.trimEnd('/') in mcpResources }
 
     /** For SAS's authorization request: fails the request back to the client's redirect URI. */
     fun authorizationRequestValidator() = Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> { context ->
@@ -142,7 +143,8 @@ internal class McpResourceParameter(private val mcpResource: String) {
         }
     }
 
-    private fun invalidTarget() = OAuth2Error(INVALID_TARGET, "Tokens are only issued for $mcpResource", null)
+    private fun invalidTarget() =
+        OAuth2Error(INVALID_TARGET, "Tokens are only issued for ${mcpResources.first()}", null)
 
     private companion object {
         const val RESOURCE = "resource"
@@ -162,7 +164,7 @@ internal class McpResourceParameter(private val mcpResource: String) {
  * Authorization responses carry `iss` (RFC 9207) so clients can tell which authorization server
  * answered (mix-up defence); SAS 1.x doesn't add it, so these replace its success and error redirects.
  */
-internal class McpAuthorizationResponses(private val issuer: String) {
+internal class McpAuthorizationResponses {
     private val redirect = DefaultRedirectStrategy()
 
     val success = AuthenticationSuccessHandler { request, response, authentication ->
@@ -195,7 +197,7 @@ internal class McpAuthorizationResponses(private val issuer: String) {
 
     private fun callback(redirectUri: String, params: Map<String, String>): String {
         val builder = UriComponentsBuilder.fromUriString(redirectUri)
-        (params + ("iss" to issuer)).forEach { (name, value) ->
+        (params + ("iss" to AuthorizationServerContextHolder.getContext().issuer)).forEach { (name, value) ->
             builder.queryParam(name, UriUtils.encode(value, Charsets.UTF_8))
         }
         return builder.build(true).toUriString()

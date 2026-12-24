@@ -3,6 +3,7 @@ package com.alirezaiyan.vokab.server.shared
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Configuration
 import java.math.BigDecimal
+import java.time.Duration
 
 @Configuration
 @ConfigurationProperties(prefix = "app")
@@ -136,6 +137,16 @@ data class OpenRouterConfig(
     /** Most all AI calls together may cost per UTC day; past it they fail until midnight. 0 = no limit. */
     var dailyBudgetUsd: BigDecimal = BigDecimal.TEN,
 )
+
+/**
+ * Longer than one answer from the model can take: a call and its busy retry, then both again when it was
+ * cut off (OpenRouterClient), plus a margin. Work still marked as running after this died with its server.
+ */
+fun OpenRouterConfig.longestAiWork(): Duration =
+    Duration.ofSeconds(timeoutSeconds * MAX_CALLS_PER_ANSWER).plus(AI_WORK_MARGIN)
+
+private const val MAX_CALLS_PER_ANSWER = 4L
+private val AI_WORK_MARGIN: Duration = Duration.ofSeconds(30)
 
 data class ConversationConfig(
     /** Days a voice conversation's transcript is kept after its last turn. 0 = forever. */

@@ -87,6 +87,10 @@ class ConversationSession(
     /** End of the lease of the request working on this session (see [ConversationLeases]). */
     @Column(name = "busy_until")
     var busyUntil: Instant? = null,
+
+    /** The spend that bought the first block; null when it was free. Refunded if no turn is ever taken. */
+    @Column(name = "start_spend_id", updatable = false)
+    val startSpendId: Long? = null,
 ) : JpaEntity<Long>()
 
 /** One row per learner who ever started a conversation: the lease of the start in progress, if any. */

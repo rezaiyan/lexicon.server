@@ -59,7 +59,10 @@ class CreditServiceTierChangeTest {
             }
         }
         val featureAccess = mockk<FeatureAccessService> { every { accessLevel(any()) } answers { level } }
-        service = CreditService(walletRepository, transactionRepository, properties, featureAccess, clock)
+        val holdRepository = mockk<CreditHoldRepository>(relaxed = true) {
+            every { save(any()) } answers { firstArg() }
+        }
+        service = CreditService(walletRepository, transactionRepository, holdRepository, properties, featureAccess, clock)
     }
 
     @Test

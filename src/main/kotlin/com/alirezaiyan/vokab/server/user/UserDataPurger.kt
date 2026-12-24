@@ -53,6 +53,8 @@ class UserDataPurger(private val jdbc: NamedParameterJdbcTemplate) {
             "daily_insights" to "DELETE FROM daily_insights WHERE user_id = :userId",
             "daily_activities" to "DELETE FROM daily_activities WHERE user_id = :userId",
             "subscriptions" to "DELETE FROM subscriptions WHERE user_id = :userId",
+            "paid_requests" to "DELETE FROM paid_requests WHERE user_id = :userId",
+            "credit_holds" to "DELETE FROM credit_holds WHERE user_id = :userId",
             "credit_transactions" to "DELETE FROM credit_transactions WHERE user_id = :userId",
             "credit_wallets" to "DELETE FROM credit_wallets WHERE user_id = :userId",
             "invites" to "DELETE FROM invites WHERE user_id = :userId OR inviter_id = :userId",

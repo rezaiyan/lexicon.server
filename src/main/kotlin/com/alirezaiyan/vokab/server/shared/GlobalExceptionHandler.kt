@@ -20,6 +20,8 @@ private val logger = KotlinLogging.logger {}
 /** Classes whose exception messages were written by us (tests included), not by a library. */
 private const val APP_PACKAGE_PREFIX = "com.alirezaiyan.vokab."
 
+private const val IN_PROGRESS_RETRY_SECONDS = "3"
+
 @RestControllerAdvice
 class GlobalExceptionHandler {
 
@@ -70,6 +72,21 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.CONVERSATION_BLOCK_USED_UP))
+
+    @ExceptionHandler(RequestInProgressException::class)
+    fun handleRequestInProgressException(ex: RequestInProgressException): ResponseEntity<ApiResponse<Unit>> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .header(HttpHeaders.RETRY_AFTER, IN_PROGRESS_RETRY_SECONDS)
+            .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.REQUEST_IN_PROGRESS))
+
+    @ExceptionHandler(IdempotencyKeyReusedException::class)
+    fun handleIdempotencyKeyReusedException(ex: IdempotencyKeyReusedException): ResponseEntity<ApiResponse<Unit>> {
+        logger.warn { "IdempotencyKeyReusedException: ${ex.message}" }
+        return ResponseEntity
+            .status(HttpStatus.UNPROCESSABLE_CONTENT)
+            .body(ApiResponse(success = false, message = ex.message, code = ApiErrorCode.IDEMPOTENCY_KEY_REUSED))
+    }
 
     @ExceptionHandler(RateLimitExceededException::class)
     fun handleRateLimitExceededException(ex: RateLimitExceededException): ResponseEntity<ApiResponse<Unit>> {

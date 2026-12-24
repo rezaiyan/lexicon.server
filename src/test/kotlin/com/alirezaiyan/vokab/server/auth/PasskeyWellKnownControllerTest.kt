@@ -35,7 +35,10 @@ class PasskeyWellKnownControllerTest {
         ).assetLinks()
 
         val target = links.single()["target"] as Map<*, *>
-        assertEquals(listOf("delegate_permission/common.get_login_creds"), links.single()["relation"])
+        assertEquals(
+            listOf("delegate_permission/common.get_login_creds", "delegate_permission/common.handle_all_urls"),
+            links.single()["relation"],
+        )
         assertEquals("android_app", target["namespace"])
         assertEquals("com.example.app", target["package_name"])
         assertEquals(listOf(debugKey, "AA:BB"), target["sha256_cert_fingerprints"])

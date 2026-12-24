@@ -7,7 +7,6 @@ import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.analytics.DifficultWordResponse
 import com.alirezaiyan.vokab.server.study.ProgressStatsDto
 import com.alirezaiyan.vokab.server.analytics.WeeklyReportResponse
-import com.alirezaiyan.vokab.server.study.MilestoneDetector.MilestoneEvent
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType
 import com.alirezaiyan.vokab.server.analytics.PracticeHistory
 import org.junit.jupiter.api.Assertions.assertNull
@@ -16,87 +15,60 @@ import com.alirezaiyan.vokab.server.TEST_NOW
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import java.time.Instant
 import com.alirezaiyan.vokab.server.fixedClock
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
 import com.alirezaiyan.vokab.server.ai.DailyInsightService
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
-import com.alirezaiyan.vokab.server.ai.AiService
 import com.alirezaiyan.vokab.server.study.UserProgressService
 
 class NotificationContentBuilderTest {
 
-    private lateinit var aiService: AiService
     private lateinit var userProgressService: UserProgressService
     private lateinit var learnerSignals: LearnerSignals
     private lateinit var dailyInsightService: DailyInsightService
-    private lateinit var milestoneDetector: MilestoneDetector
     private lateinit var dueWordQueries: DueWordQueries
+    private lateinit var pushLanguage: PushLanguage
 
     private lateinit var notificationContentBuilder: NotificationContentBuilder
 
     @BeforeEach
     fun setUp() {
-        aiService = mockk()
         userProgressService = mockk()
         learnerSignals = mockk()
         dailyInsightService = mockk()
-        milestoneDetector = mockk()
         dueWordQueries = mockk()
         every { dueWordQueries.dueWords(any(), any()) } returns emptyList()
+        pushLanguage = mockk()
+        every { pushLanguage.textsFor(any()) } returns PushTexts.ENGLISH
 
         notificationContentBuilder = NotificationContentBuilder(
-            aiService,
             userProgressService,
             learnerSignals,
             dailyInsightService,
-            milestoneDetector,
             dueWordQueries,
+            pushLanguage,
             fixedClock(),
         )
     }
 
+    private fun NotificationContentBuilder.payload(user: User, type: NotificationType, contentHint: String? = null) =
+        requireNotNull(build(user, type, contentHint))
+
     // ── STREAK_RISK ───────────────────────────────────────────────────────────
 
     @Test
-    fun `should return STREAK_RISK payload with AI-generated body when openRouter returns message`() {
-        // Arrange
-        val user = createUser(currentStreak = 7)
-        val stats = createProgressStats(totalWords = 30, dueCards = 5)
-        every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
-        every {
-            aiService.generateStreakReminderMessage(7, user.name, stats)
-        } returns "Don't lose it!"
-
-        // Act
-        val result = notificationContentBuilder.build(user, NotificationType.STREAK_RISK)
-
-        // Assert
-        assertEquals(NotificationType.STREAK_RISK, result.type)
-        assertEquals("Don't lose it!", result.body)
-        assertTrue(result.title.contains("7"))
-        assertNotNull(result.data["current_streak"])
-        assertEquals("7", result.data["current_streak"])
-    }
-
-    @Test
-    fun `should use default body when AI is unavailable for STREAK_RISK`() {
+    fun `STREAK_RISK says the streak and how long is left`() {
         // Arrange
         val user = createUser(currentStreak = 3)
         val stats = createProgressStats(totalWords = 10, dueCards = 2)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
-        every {
-            aiService.generateStreakReminderMessage(3, user.name, stats)
-        } throws UpstreamServiceException("OpenRouter down")
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.STREAK_RISK)
+        val result = notificationContentBuilder.payload(user, NotificationType.STREAK_RISK)
 
         // Assert
         assertEquals(NotificationType.STREAK_RISK, result.type)
@@ -111,12 +83,9 @@ class NotificationContentBuilderTest {
         val user = createUser(currentStreak = 5)
         val stats = createProgressStats()
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
-        every {
-            aiService.generateStreakReminderMessage(any(), any(), any())
-        } returns "Keep going!"
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.STREAK_RISK)
+        val result = notificationContentBuilder.payload(user, NotificationType.STREAK_RISK)
 
         // Assert
         assertEquals("streak_risk", result.data["type"])
@@ -126,14 +95,13 @@ class NotificationContentBuilderTest {
     @Test
     fun `should say the streak resets within the hour late in the UTC day`() {
         val builder = NotificationContentBuilder(
-            aiService, userProgressService, learnerSignals, dailyInsightService, milestoneDetector, dueWordQueries,
-            fixedClock(Instant.parse("2026-06-17T23:30:00Z")),
+            userProgressService, learnerSignals, dailyInsightService, dueWordQueries,
+            pushLanguage, fixedClock(Instant.parse("2026-06-17T23:30:00Z")),
         )
         val user = createUser(currentStreak = 4)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats()
-        every { aiService.generateStreakReminderMessage(any(), any(), any()) } returns "Go!"
 
-        val result = builder.build(user, NotificationType.STREAK_RISK)
+        val result = builder.payload(user, NotificationType.STREAK_RISK)
 
         assertTrue(result.title.contains("resets within the hour"))
     }
@@ -142,7 +110,7 @@ class NotificationContentBuilderTest {
 
     @Test
     fun `should return ADD_WORDS payload pointing to the add-words screen`() {
-        val result = notificationContentBuilder.build(createUser(), NotificationType.ADD_WORDS)
+        val result = notificationContentBuilder.payload(createUser(), NotificationType.ADD_WORDS)
 
         assertEquals(NotificationType.ADD_WORDS, result.type)
         assertEquals("add_words", result.data["type"])
@@ -157,7 +125,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.practiceHistory(user.requireId()) } returns
             PracticeHistory(lastWordRushAt = TEST_NOW.minusSeconds(3 * 86_400), bestWordRushScore = 1240, lastListeningAt = null)
 
-        val result = notificationContentBuilder.build(user, NotificationType.WORD_RUSH)
+        val result = notificationContentBuilder.payload(user, NotificationType.WORD_RUSH)
 
         assertEquals(NotificationType.WORD_RUSH, result.type)
         assertTrue(result.title.contains("1240"))
@@ -171,7 +139,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.practiceHistory(user.requireId()) } returns
             PracticeHistory(lastWordRushAt = null, bestWordRushScore = 0, lastListeningAt = null)
 
-        val result = notificationContentBuilder.build(user, NotificationType.WORD_RUSH)
+        val result = notificationContentBuilder.payload(user, NotificationType.WORD_RUSH)
 
         assertTrue(result.body.contains("Word Rush"))
         assertFalse(result.title.contains("best"))
@@ -183,7 +151,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.practiceHistory(user.requireId()) } returns
             PracticeHistory(lastWordRushAt = null, bestWordRushScore = 0, lastListeningAt = TEST_NOW.minusSeconds(5 * 86_400))
 
-        val result = notificationContentBuilder.build(user, NotificationType.LISTENING)
+        val result = notificationContentBuilder.payload(user, NotificationType.LISTENING)
 
         assertEquals("Practice by ear 🎧", result.title)
         assertEquals("listening", result.data["type"])
@@ -197,13 +165,13 @@ class NotificationContentBuilderTest {
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 154)
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "de"
         every { dueWordQueries.dueWords(user.requireId(), any()) } returns
-            (1L..154L).map { DueWordRow(it, level = if (it <= 10) 1 else 4, nextReviewDate = it) }
+            (1L..154L).map { DueWordRow(it, level = if (it <= 10) 1 else 4, nextReviewDate = it, text = "Wort$it") }
 
-        val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val result = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
 
         assertEquals(NotificationType.DUE_CARDS, result.type)
-        assertEquals("📚 8 German words, about 3 min", result.title)
-        assertEquals("Most of them you already know. Quick win?", result.body)
+        assertEquals("Do you remember “Wort11”?", result.title)
+        assertEquals("8 German words, about 3 min. Most of them you already know. Quick win?", result.body)
         assertFalse(result.title.contains("154") || result.body.contains("154"))
         assertEquals("vokab://review/words?ids=11,12,1,2,13,14,15,16", result.data["deep_link"])
         assertEquals("154", result.data["due_count"])
@@ -216,7 +184,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "de"
         every { dueWordQueries.dueWords(any(), any()) } throws RuntimeException("DB error")
 
-        val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val result = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
 
         assertEquals("📚 Your German words are ready", result.title)
         assertFalse(result.body.contains("min"))
@@ -229,7 +197,7 @@ class NotificationContentBuilderTest {
         every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 10)
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "xx"
 
-        val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val result = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
 
         assertEquals("📚 Your xx words are ready", result.title)
     }
@@ -243,7 +211,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } throws RuntimeException("DB error")
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val result = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
 
         // Assert
         assertEquals(NotificationType.DUE_CARDS, result.type)
@@ -259,7 +227,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns null
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.DUE_CARDS)
+        val result = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
 
         // Assert
         assertTrue(result.title.contains("vocabulary"))
@@ -275,7 +243,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.topDifficultWord(user.requireId()) } returns difficultWords.firstOrNull()
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.COMEBACK_ALERT)
+        val result = notificationContentBuilder.payload(user, NotificationType.COMEBACK_ALERT)
 
         // Assert
         assertEquals(NotificationType.COMEBACK_ALERT, result.type)
@@ -286,7 +254,7 @@ class NotificationContentBuilderTest {
     }
 
     @Test
-    fun `should fall back to fallback insight when getDifficultWords returns empty list`() {
+    fun `COMEBACK_ALERT without a difficult word says nothing`() {
         // Arrange
         val user = createUser()
         every { learnerSignals.topDifficultWord(user.requireId()) } returns null
@@ -295,8 +263,7 @@ class NotificationContentBuilderTest {
         val result = notificationContentBuilder.build(user, NotificationType.COMEBACK_ALERT)
 
         // Assert
-        assertEquals(NotificationType.DAILY_INSIGHT, result.type)
-        assertTrue(result.body.contains("fluency"))
+        assertNull(result)
     }
 
     // ── WEEKLY_PREVIEW ────────────────────────────────────────────────────────
@@ -309,13 +276,23 @@ class NotificationContentBuilderTest {
         every { learnerSignals.weeklyReport(user.requireId()) } returns report
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW)
+        val result = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW)
 
         // Assert
         assertEquals(NotificationType.WEEKLY_PREVIEW, result.type)
         assertTrue(result.body.contains("▲ 10% more"))
         assertTrue(result.body.contains("50"))
         assertTrue(result.body.contains("75%"))
+    }
+
+    @Test
+    fun `WEEKLY_PREVIEW leads with the words that became known`() {
+        val user = createUser()
+        every { learnerSignals.weeklyReport(user.requireId()) } returns createWeeklyReport(wordsMastered = 3)
+
+        val body = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW).body
+
+        assertEquals("3 more words you know for good. See your week.", body)
     }
 
     @Test
@@ -326,7 +303,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.weeklyReport(user.requireId()) } returns report
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW)
+        val result = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW)
 
         // Assert
         assertTrue(result.body.contains("▼ 10% less"))
@@ -340,7 +317,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.weeklyReport(user.requireId()) } returns report
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW)
+        val result = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW)
 
         // Assert
         assertTrue(result.body.contains("steady pace"))
@@ -354,7 +331,7 @@ class NotificationContentBuilderTest {
         every { learnerSignals.weeklyReport(user.requireId()) } returns report
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW)
+        val result = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW)
 
         // Assert
         assertTrue(result.body.contains("steady pace"))
@@ -368,73 +345,11 @@ class NotificationContentBuilderTest {
         every { learnerSignals.weeklyReport(user.requireId()) } returns report
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.WEEKLY_PREVIEW)
+        val result = notificationContentBuilder.payload(user, NotificationType.WEEKLY_PREVIEW)
 
         // Assert
         assertEquals("weekly_preview", result.data["type"])
         assertEquals("vokab://stats/weekly", result.data["deep_link"])
-    }
-
-    // ── PROGRESS_MILESTONE ────────────────────────────────────────────────────
-
-    @Test
-    fun `should return PROGRESS_MILESTONE payload with AI-generated body when milestone exists`() {
-        // Arrange
-        val user = createUser()
-        val milestone = createMilestoneEvent(
-            type = "words_added",
-            title = "100 words!",
-            description = "100 words in your collection"
-        )
-        val stats = createProgressStats(totalWords = 100)
-        every { milestoneDetector.getPendingMilestone(user) } returns milestone
-        every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
-        every {
-            aiService.generateMilestoneMessage(milestone, user.name)
-        } returns "Amazing milestone!"
-
-        // Act
-        val result = notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE)
-
-        // Assert
-        assertEquals(NotificationType.PROGRESS_MILESTONE, result.type)
-        assertEquals("100 words!", result.title)
-        assertEquals("Amazing milestone!", result.body)
-        assertEquals("milestone", result.data["type"])
-        assertEquals("words_added", result.data["milestone_type"])
-    }
-
-    @Test
-    fun `should use default milestone body when AI is unavailable`() {
-        // Arrange
-        val user = createUser()
-        val milestone = createMilestoneEvent(description = "100 words in your collection")
-        val stats = createProgressStats()
-        every { milestoneDetector.getPendingMilestone(user) } returns milestone
-        every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
-        every {
-            aiService.generateMilestoneMessage(any(), any())
-        } throws UpstreamServiceException("OpenRouter down")
-
-        // Act
-        val result = notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE)
-
-        // Assert
-        assertTrue(result.body.contains("100 words in your collection"))
-    }
-
-    @Test
-    fun `should fall back to fallback insight when no pending milestone`() {
-        // Arrange
-        val user = createUser()
-        every { milestoneDetector.getPendingMilestone(user) } returns null
-
-        // Act
-        val result = notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE)
-
-        // Assert
-        assertEquals(NotificationType.DAILY_INSIGHT, result.type)
-        assertTrue(result.body.contains("fluency"))
     }
 
     // ── DAILY_INSIGHT ─────────────────────────────────────────────────────────
@@ -447,7 +362,7 @@ class NotificationContentBuilderTest {
         every { dailyInsightService.generateDailyInsightForUser(user) } returns insight
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.DAILY_INSIGHT)
+        val result = notificationContentBuilder.payload(user, NotificationType.DAILY_INSIGHT)
 
         // Assert
         assertEquals(NotificationType.DAILY_INSIGHT, result.type)
@@ -457,7 +372,7 @@ class NotificationContentBuilderTest {
     }
 
     @Test
-    fun `should fall back to fallback insight when generateDailyInsightForUser returns null`() {
+    fun `DAILY_INSIGHT without an insight says nothing`() {
         // Arrange
         val user = createUser()
         every { dailyInsightService.generateDailyInsightForUser(user) } returns null
@@ -466,9 +381,7 @@ class NotificationContentBuilderTest {
         val result = notificationContentBuilder.build(user, NotificationType.DAILY_INSIGHT)
 
         // Assert
-        assertEquals(NotificationType.DAILY_INSIGHT, result.type)
-        assertTrue(result.title.contains("great work"))
-        assertTrue(result.body.contains("fluency"))
+        assertNull(result)
     }
 
     // ── REVIEW_REMINDER ────────────────────────────────────────────────────────
@@ -477,15 +390,27 @@ class NotificationContentBuilderTest {
     fun `REVIEW_REMINDER offers a short bite and opens exactly those words`() {
         val user = createUser()
         every { dueWordQueries.dueWords(user.requireId(), any()) } returns
-            (1L..15L).map { DueWordRow(it, level = 3, nextReviewDate = it) }
+            (1L..15L).map { DueWordRow(it, level = 3, nextReviewDate = it, text = "Wort$it") }
 
-        val result = notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER)
+        val result = notificationContentBuilder.payload(user, NotificationType.REVIEW_REMINDER)
 
         assertEquals(NotificationType.REVIEW_REMINDER, result.type)
-        assertEquals("📚 Time to review!", result.title)
+        assertEquals("Do you remember “Wort1”?", result.title)
         assertEquals("8 words, about 3 min. Most of them you already know. Quick win?", result.body)
         assertEquals("review_reminder", result.data["type"])
         assertEquals("vokab://review/words?ids=1,2,3,4,5,6,7,8", result.data["deep_link"])
+    }
+
+    @Test
+    fun `a phrase too long for a title keeps the plain title`() {
+        val user = createUser()
+        every { dueWordQueries.dueWords(user.requireId(), any()) } returns
+            listOf(DueWordRow(1, level = 3, nextReviewDate = 1, text = "Ich hätte gern einen Tisch am Fenster"))
+
+        assertEquals(
+            "📚 Time to review!",
+            notificationContentBuilder.payload(user, NotificationType.REVIEW_REMINDER).title,
+        )
     }
 
     @Test
@@ -494,7 +419,7 @@ class NotificationContentBuilderTest {
         val user = createUser()
 
         // Act
-        val result = notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER)
+        val result = notificationContentBuilder.payload(user, NotificationType.REVIEW_REMINDER)
 
         // Assert
         assertEquals(NotificationType.REVIEW_REMINDER, result.type)
@@ -523,7 +448,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats(dueCards = 5)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "loss_aversion")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "loss_aversion")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.title.contains("7") || result.body.contains("7"))
@@ -532,12 +457,12 @@ class NotificationContentBuilderTest {
     }
 
     @Test
-    fun `should return loss_aversion payload about fading vocabulary when streak is 0`() {
+    fun `should return loss_aversion payload that names no loss when streak is 0`() {
         val user  = createUser(currentStreak = 0)
         val stats = createProgressStats(dueCards = 5)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "loss_aversion")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "loss_aversion")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -549,7 +474,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats(dueCards = 12)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "curiosity")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "curiosity")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.title.contains("12") || result.body.contains("12"))
@@ -561,7 +486,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats(dueCards = 0)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "curiosity")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "curiosity")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -573,7 +498,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats()
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "social_proof")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "social_proof")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -585,7 +510,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats()
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "fresh_start")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "fresh_start")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -597,7 +522,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats(dueCards = 3)
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "achievement")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "achievement")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -609,7 +534,7 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats()
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, "unknown_hint")
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, "unknown_hint")
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
@@ -622,10 +547,30 @@ class NotificationContentBuilderTest {
         val stats = createProgressStats()
         every { userProgressService.calculateProgressStats(user.requireId()) } returns stats
 
-        val result = notificationContentBuilder.build(user, NotificationType.MOTIVATION, null)
+        val result = notificationContentBuilder.payload(user, NotificationType.MOTIVATION, null)
 
         assertEquals(NotificationType.MOTIVATION, result.type)
         assertTrue(result.body.isNotBlank())
+    }
+
+    // ── Other languages ───────────────────────────────────────────────────────
+
+    @Test
+    fun `should write the push in the language of the app`() {
+        val user = createUser(currentStreak = 7)
+        every { pushLanguage.textsFor(user.requireId()) } returns PushTexts.of("de")
+        every { userProgressService.calculateProgressStats(user.requireId()) } returns createProgressStats(dueCards = 1)
+        every { learnerSignals.primaryTargetLanguage(user.requireId()) } returns "es"
+        every { dueWordQueries.dueWords(user.requireId(), any()) } returns
+            listOf(DueWordRow(1, level = 3, nextReviewDate = 1, text = "la mesa"))
+
+        val due = notificationContentBuilder.payload(user, NotificationType.DUE_CARDS)
+        val streak = notificationContentBuilder.payload(user, NotificationType.STREAK_RISK)
+
+        assertEquals("Weißt du noch: „la mesa“?", due.title)
+        assertTrue(due.body.startsWith("Spanisch: 1 Wort, etwa 1 Min."), due.body)
+        // No AI copy outside English: aiService has no stub and would throw
+        assertEquals("Eine kurze Wiederholung hält deine Serie von 7 Tagen am Leben.", streak.body)
     }
 
     // ── Factory functions ──────────────────────────────────────────────────────
@@ -694,7 +639,7 @@ class NotificationContentBuilderTest {
         previousWeekCardsReviewed: Int = 35,
         changePercent: Double? = 5.0,
         accuracyPercent: Double = 72.0,
-        wordsMastered: Int = 3,
+        wordsMastered: Int = 0,
         totalStudyTimeMs: Long = 120_000L,
         sessionsCount: Int = 5
     ): WeeklyReportResponse = WeeklyReportResponse(
@@ -708,18 +653,6 @@ class NotificationContentBuilderTest {
         bestDay = null,
         weekStartDate = "2026-03-16",
         weekEndDate = "2026-03-22"
-    )
-
-    private fun createMilestoneEvent(
-        type: String = "words_added",
-        title: String = "100 words!",
-        description: String = "100 words in your collection",
-        value: Long = 100L
-    ): MilestoneEvent = MilestoneEvent(
-        type = type,
-        title = title,
-        description = description,
-        value = value
     )
 
     private fun createDailyInsight(

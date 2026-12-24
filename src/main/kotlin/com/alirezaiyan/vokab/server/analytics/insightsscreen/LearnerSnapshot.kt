@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 const val MASTERED_LEVEL = 6
 
@@ -40,6 +41,8 @@ data class LearnerSnapshot(
     val difficultWords: List<WordAccuracy>,
     val comebackWords: List<WordRef>,
     val wordRush: WordRushSummary?,
+    /** Language the copy (headline, coach cards) is written in. */
+    val locale: Locale = Locale.ENGLISH,
 ) {
     val today: LocalDate get() = now.toLocalDate()
     val weekStart: LocalDate get() = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

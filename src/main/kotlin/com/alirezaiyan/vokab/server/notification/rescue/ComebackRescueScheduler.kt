@@ -1,11 +1,14 @@
 package com.alirezaiyan.vokab.server.notification.rescue
 
 import com.alirezaiyan.vokab.server.notification.NotificationScheduleRepository
+import com.alirezaiyan.vokab.server.shared.forEachConcurrently
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
 
 private val logger = KotlinLogging.logger {}
 
@@ -33,14 +36,19 @@ class ComebackRescueScheduler(
         val startedAt = clock.millis()
         val expired = repository.expireStale(LocalDate.now(clock), RescueStatus.PLANNED, RescueStatus.EXPIRED)
         val users = scheduleRepository.findRescuePlanningCandidates(minSendHour).map { it.user }
-        var planned = 0
-        var failed = 0
+        val planned = AtomicInteger()
+        val failed = AtomicInteger()
+        val skipped = AtomicInteger()
 
-        for (user in users) {
+        users.forEachConcurrently(PARALLELISM) { user ->
+            if (clock.millis() - startedAt > TIME_LIMIT.toMillis()) {
+                skipped.incrementAndGet()
+                return@forEachConcurrently
+            }
             runCatching { planner.planIfEligible(user) }
-                .onSuccess { if (it != null) planned++ }
+                .onSuccess { if (it != null) planned.incrementAndGet() }
                 .onFailure { e ->
-                    failed++
+                    failed.incrementAndGet()
                     logger.warn(e) { "Comeback rescue planning failed for user=${user.id}" }
                 }
         }
@@ -48,7 +56,7 @@ class ComebackRescueScheduler(
         // Scheduled jobs run one at a time: a batch that runs long delays the 01:00 dispatch
         logger.info {
             "Comeback rescue planning complete — users=${users.size}, planned=$planned, " +
-                "failed=$failed, expired=$expired, tookMs=${clock.millis() - startedAt}"
+                "failed=$failed, skipped=$skipped, expired=$expired, tookMs=${clock.millis() - startedAt}"
         }
     }
 
@@ -58,5 +66,11 @@ class ComebackRescueScheduler(
          * could never be sent and would only cost an AI call.
          */
         const val MIN_SEND_HOUR = 1
+
+        /** Below the database pool's 10, so requests still get a connection. */
+        private const val PARALLELISM = 6
+
+        /** The 01:00 dispatch waits for this batch; learners not planned by then get their usual push. */
+        private val TIME_LIMIT: Duration = Duration.ofMinutes(15)
     }
 }

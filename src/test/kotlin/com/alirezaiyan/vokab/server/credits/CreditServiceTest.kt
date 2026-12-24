@@ -26,6 +26,7 @@ class CreditServiceTest {
 
     @Autowired private lateinit var walletRepository: CreditWalletRepository
     @Autowired private lateinit var transactionRepository: CreditTransactionRepository
+    @Autowired private lateinit var holdRepository: CreditHoldRepository
     @Autowired private lateinit var jdbc: JdbcTemplate
     @Autowired private lateinit var entityManager: EntityManager
 
@@ -44,7 +45,8 @@ class CreditServiceTest {
     @BeforeEach
     fun setUp() {
         val featureAccess = mockk<FeatureAccessService> { every { accessLevel(any()) } answers { level } }
-        service = CreditService(walletRepository, transactionRepository, properties, featureAccess, clock)
+        service = CreditService(walletRepository, transactionRepository, holdRepository, properties, featureAccess,
+            mockk { every { of(any<Long>()) } returns null }, clock)
         userId = insertUser("credits@example.com")
     }
 
@@ -134,8 +136,8 @@ class CreditServiceTest {
         service.spend(userId, CreditAction.PHOTO_EXTRACTION)
         val spend = requireNotNull(service.spend(userId, CreditAction.PHOTO_EXTRACTION)) // 2 allowance + 1 bonus
 
-        service.refund(spend)
-        service.refund(spend)
+        service.refund(spend.userId, spend.transactionId)
+        service.refund(spend.userId, spend.transactionId)
 
         val balance = service.balance(userId)
         assertEquals(2, balance.allowanceRemaining)
@@ -149,7 +151,7 @@ class CreditServiceTest {
         val spend = requireNotNull(service.spend(userId, CreditAction.PHOTO_EXTRACTION)) // 1 allowance + 2 bonus
         clock.advance(Duration.ofDays(31))
 
-        service.refund(spend)
+        service.refund(spend.userId, spend.transactionId)
 
         val balance = service.balance(userId)
         assertEquals(5, balance.allowanceRemaining) // the fresh period's allowance, nothing added
@@ -248,7 +250,7 @@ class CreditServiceTest {
     fun `the ledger always sums to the wallet balance`() {
         service.spend(userId, CreditAction.PHOTO_EXTRACTION)
         val spend = requireNotNull(service.spend(userId, CreditAction.PHOTO_EXTRACTION))
-        service.refund(spend)
+        service.refund(spend.userId, spend.transactionId)
         level = AccessLevel.PREMIUM
         service.spend(userId, CreditAction.AI_SUGGESTION)
         service.grantBonus(userId, 4, null)

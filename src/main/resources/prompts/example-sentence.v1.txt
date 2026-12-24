@@ -1,0 +1,4 @@
+Write one short, natural example sentence in {{language}} that uses "{{word}}" (meaning: {{meaning}}).
+Keep it simple enough for a beginner, at most 12 words, about everyday life. Use the word in a form that fits the sentence.
+Then translate the sentence to {{nativeLanguage}}.
+Answer with exactly two lines and nothing else: the sentence on the first line, its translation on the second. No quotes, labels or numbering.

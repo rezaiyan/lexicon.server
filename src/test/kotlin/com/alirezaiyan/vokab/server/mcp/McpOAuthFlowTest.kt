@@ -46,6 +46,8 @@ import kotlin.test.assertTrue
     properties = [
         "spring.ai.mcp.server.enabled=true",
         "app.mcp.issuer=$ISSUER",
+        "app.mcp.previous-issuers=$OLD_ISSUER",
+        "app.mcp.firebase-auth-domain=old.example.com",
         "app.mcp.signing-key-path=build/tmp/mcp-test-signing-key.json",
     ]
 )
@@ -125,6 +127,65 @@ class McpOAuthFlowTest {
         // Firebase's auth iframe is served from our own domain (authDomain is the issuer host)
         assertTrue(csp.contains("frame-src 'self'"), csp)
         assertTrue("Continue with Google" in response.contentAsString)
+    }
+
+    // ── the address before a rename ──────────────────────────────────────────
+
+    @Test
+    fun `each address describes itself`() {
+        for (issuer in listOf(ISSUER, OLD_ISSUER)) {
+            val server = json(mockMvc.perform(get(java.net.URI("$issuer/.well-known/oauth-authorization-server"))))
+            assertEquals(issuer, server["issuer"].asString())
+            assertEquals("$issuer/oauth2/token", server["token_endpoint"].asString())
+            assertEquals("$issuer/oauth/register", server["registration_endpoint"].asString())
+
+            val resource = json(mockMvc.perform(get(java.net.URI("$issuer/.well-known/oauth-protected-resource/mcp"))))
+            assertEquals("$issuer/mcp", resource["resource"].asString())
+            assertEquals(listOf(issuer), resource["authorization_servers"].values().map { it.asString() })
+
+            val login = mockMvc.perform(get(java.net.URI("$issuer/oauth/login"))).andReturn().response.contentAsString
+            assertTrue("\"${java.net.URI(issuer).host}\"" in login, login)
+        }
+    }
+
+    @Test
+    fun `an app connected on the old address keeps working and refreshing`() {
+        val clientId = registerClient("none")["client_id"].asString()
+        val tokens = authorize(clientId, clientSecret = null)
+
+        val refreshed = mockMvc.perform(
+            post(java.net.URI("$OLD_ISSUER/oauth2/token"))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("grant_type", "refresh_token")
+                .param("refresh_token", tokens["refresh_token"].asString())
+                .param("client_id", clientId)
+                .param("resource", "$OLD_ISSUER/mcp")
+        ).andExpect(status().isOk).andReturn().response
+        val oldToken = objectMapper.readTree(refreshed.contentAsString)["access_token"].asString()
+        val claims = com.nimbusds.jwt.SignedJWT.parse(oldToken).jwtClaimsSet
+        assertEquals(OLD_ISSUER, claims.issuer)
+        assertEquals(listOf("$OLD_ISSUER/mcp"), claims.audience)
+
+        mockMvc.perform(mcp(rpc("tools/list"), oldToken)).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `an unknown host gets the main address and its tokens are refused`() {
+        val resource = json(mockMvc.perform(get(java.net.URI("https://evil.example.com/.well-known/oauth-protected-resource"))))
+        assertEquals("$ISSUER/mcp", resource["resource"].asString())
+
+        val clientId = registerClient("none")["client_id"].asString()
+        val tokens = authorize(clientId, clientSecret = null)
+        val foreign = mockMvc.perform(
+            post(java.net.URI("https://evil.example.com/oauth2/token"))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("grant_type", "refresh_token")
+                .param("refresh_token", tokens["refresh_token"].asString())
+                .param("client_id", clientId)
+        ).andExpect(status().isOk).andReturn().response
+        val token = objectMapper.readTree(foreign.contentAsString)["access_token"].asString()
+
+        mockMvc.perform(mcp(rpc("tools/list"), token)).andExpect(status().isUnauthorized)
     }
 
     // ── registration ─────────────────────────────────────────────────────────
@@ -554,3 +615,4 @@ class McpOAuthFlowTest {
 }
 
 private const val ISSUER = "http://localhost"
+private const val OLD_ISSUER = "http://old.example.com"

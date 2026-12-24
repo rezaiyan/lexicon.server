@@ -186,7 +186,7 @@ class SupportService(
     private fun <T> write(block: () -> T): T = writeTx.execute { block() } as T
 
     private companion object {
-        const val PUSH_TITLE = "Lexicon Support"
+        const val PUSH_TITLE = "Hamava Support"
         const val PUSH_PREVIEW_LENGTH = 140
     }
 }

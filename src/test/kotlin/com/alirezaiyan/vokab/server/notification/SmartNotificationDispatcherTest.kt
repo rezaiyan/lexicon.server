@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import java.time.Instant
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
 
 class SmartNotificationDispatcherTest {
 
@@ -27,7 +26,6 @@ class SmartNotificationDispatcherTest {
     private val notificationTypeSelector: NotificationTypeSelector = mockk()
     private val notificationContentBuilder: NotificationContentBuilder = mockk()
     private val pushNotificationService: com.alirezaiyan.vokab.server.notification.PushNotificationService = mockk()
-    private val milestoneDetector: MilestoneDetector = mockk()
     private val notificationEngagementService: NotificationEngagementService = mockk()
     private val dailyInsightService: com.alirezaiyan.vokab.server.ai.DailyInsightService = mockk(relaxed = true)
     private val comebackRescueService: com.alirezaiyan.vokab.server.notification.rescue.ComebackRescueService = mockk()
@@ -38,6 +36,7 @@ class SmartNotificationDispatcherTest {
     @BeforeEach
     fun setUp() {
         every { notificationTypeSelector.studiedToday(any()) } returns false
+        every { notificationTypeSelector.streakEndsTonight(any()) } returns true
         every { comebackRescueService.sendablePlan(any()) } returns null
         justRun { comebackRescueService.markSent(any(), any()) }
         dispatcher = dispatcherAt(TEST_NOW)
@@ -47,13 +46,11 @@ class SmartNotificationDispatcherTest {
         notificationScheduleRepository,
         notificationTypeSelector,
         notificationContentBuilder,
-        pushNotificationService,
-        milestoneDetector,
+        PushDelivery(pushNotificationService, notificationEngagementService, fixedClock(now), meterRegistry),
         notificationEngagementService,
         dailyInsightService,
         comebackRescueService,
         clock = fixedClock(now),
-        meterRegistry = meterRegistry,
     )
 
     // ── HOT/WARM — rule-based path ────────────────────────────────────────────────
@@ -67,7 +64,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(schedule, NotificationType.DUE_CARDS.name, any()) }
@@ -75,7 +72,7 @@ class SmartNotificationDispatcherTest {
 
         dispatcher.dispatchForCurrentHour()
 
-        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any()) }
+        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any(), expiry = any()) }
         verify(exactly = 1) { notificationEngagementService.recordSend(schedule, NotificationType.DUE_CARDS.name, any()) }
         assertEquals(1.0, meterRegistry.counter("notifications.sent", "type", "DUE_CARDS").count())
     }
@@ -91,7 +88,22 @@ class SmartNotificationDispatcherTest {
         dispatcher.dispatchForCurrentHour()
 
         verify(exactly = 0) { notificationContentBuilder.build(any(), any(), any()) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `sends and records nothing when there is nothing to say`() {
+        val user     = testUser(id = 2L)
+        val schedule = testSchedule(user)
+
+        every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
+        every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DAILY_INSIGHT
+        every { notificationContentBuilder.build(user, NotificationType.DAILY_INSIGHT, null) } returns null
+
+        dispatcher.dispatchForCurrentHour()
+
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { notificationEngagementService.recordSend(any(), any(), any()) }
     }
 
     @Test
@@ -103,7 +115,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 3L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 3L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = false, error = "NOT_REGISTERED")
         )
 
@@ -122,74 +134,11 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.STREAK_RISK
         every { notificationContentBuilder.build(user, NotificationType.STREAK_RISK, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 4L, title = any(), body = any(), data = any()) } returns emptyList()
+        every { pushNotificationService.sendNotificationToUser(userId = 4L, title = any(), body = any(), data = any(), expiry = any()) } returns emptyList()
 
         dispatcher.dispatchForCurrentHour()
 
         verify(exactly = 0) { notificationEngagementService.recordSend(any(), any(), any()) }
-    }
-
-    @Test
-    fun `should record milestone snapshot on successful PROGRESS_MILESTONE send`() {
-        val user     = testUser(id = 5L)
-        val schedule = testSchedule(user)
-        val payload  = testPayload(type = NotificationType.PROGRESS_MILESTONE)
-
-        every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
-        every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.PROGRESS_MILESTONE
-        every { notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 5L, title = any(), body = any(), data = any()) } returns listOf(
-            NotificationResponse(success = true)
-        )
-        justRun { notificationEngagementService.recordSend(any(), any(), any()) }
-        every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-        justRun { milestoneDetector.recordMilestoneSnapshot(user) }
-
-        dispatcher.dispatchForCurrentHour()
-
-        verify(exactly = 1) { milestoneDetector.recordMilestoneSnapshot(user) }
-    }
-
-    @Test
-    fun `a milestone push that fell back to an insight is recorded as the requested type without a snapshot`() {
-        val user     = testUser(id = 5L)
-        val schedule = testSchedule(user)
-        val payload  = testPayload(type = NotificationType.DAILY_INSIGHT)
-
-        every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
-        every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.PROGRESS_MILESTONE
-        every { notificationContentBuilder.build(user, NotificationType.PROGRESS_MILESTONE, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 5L, title = any(), body = any(), data = any()) } returns listOf(
-            NotificationResponse(success = true)
-        )
-        justRun { notificationEngagementService.recordSend(any(), any(), any()) }
-        every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-
-        dispatcher.dispatchForCurrentHour()
-
-        verify(exactly = 1) { notificationEngagementService.saveLog(5L, NotificationType.PROGRESS_MILESTONE.name, any(), any(), any()) }
-        verify(exactly = 1) { notificationEngagementService.recordSend(schedule, NotificationType.PROGRESS_MILESTONE.name, any()) }
-        verify(exactly = 0) { milestoneDetector.recordMilestoneSnapshot(any()) }
-    }
-
-    @Test
-    fun `should not record milestone snapshot for non-milestone notification types`() {
-        val user     = testUser(id = 6L)
-        val schedule = testSchedule(user)
-        val payload  = testPayload(type = NotificationType.DUE_CARDS)
-
-        every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
-        every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
-        every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 6L, title = any(), body = any(), data = any()) } returns listOf(
-            NotificationResponse(success = true)
-        )
-        justRun { notificationEngagementService.recordSend(any(), any(), any()) }
-        every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-
-        dispatcher.dispatchForCurrentHour()
-
-        verify(exactly = 0) { milestoneDetector.recordMilestoneSnapshot(any()) }
     }
 
     @Test
@@ -199,7 +148,7 @@ class SmartNotificationDispatcherTest {
         dispatcher.dispatchForCurrentHour()
 
         verify(exactly = 0) { notificationTypeSelector.selectType(any(), any()) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -214,7 +163,7 @@ class SmartNotificationDispatcherTest {
         every { notificationTypeSelector.selectType(user1, sched1) } throws RuntimeException("crash")
         every { notificationTypeSelector.selectType(user2, sched2) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user2, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 8L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 8L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(any(), any(), any()) }
@@ -222,7 +171,7 @@ class SmartNotificationDispatcherTest {
 
         dispatcher.dispatchForCurrentHour()
 
-        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(userId = 8L, title = any(), body = any(), data = any()) }
+        verify(exactly = 1) { pushNotificationService.sendNotificationToUser(userId = 8L, title = any(), body = any(), data = any(), expiry = any()) }
     }
 
     // ── COLD/DORMANT — AI branching ───────────────────────────────────────────────
@@ -241,7 +190,7 @@ class SmartNotificationDispatcherTest {
         val expectedDate = TEST_TODAY.plusDays(5)
         assert(schedule.suppressedUntil == expectedDate)
         verify(exactly = 0) { notificationContentBuilder.build(any(), any(), any()) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -252,7 +201,7 @@ class SmartNotificationDispatcherTest {
 
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationContentBuilder.build(user, NotificationType.MOTIVATION, "fresh_start") } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 11L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 11L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(schedule, NotificationType.MOTIVATION.name, any()) }
@@ -273,7 +222,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 12L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 12L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(any(), any(), any()) }
@@ -294,7 +243,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
-        every { pushNotificationService.sendNotificationToUser(userId = 13L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 13L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(any(), any(), any()) }
@@ -347,7 +296,7 @@ class SmartNotificationDispatcherTest {
         dispatcher.dispatchForCurrentHour()
 
         verify(exactly = 1) { dailyInsightService.refreshInsightSilently(user) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     // ── Streak saver ──────────────────────────────────────────────────────────────
@@ -361,7 +310,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findStreakSaverCandidates(any(), SmartNotificationDispatcher.MIN_STREAK_TO_SAVE) } returns listOf(schedule)
         every { notificationContentBuilder.build(user, NotificationType.STREAK_RISK, null) } returns payload
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-        every { pushNotificationService.sendNotificationToUser(userId = 20L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 20L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(schedule, NotificationType.STREAK_RISK.name, 77L) }
@@ -383,16 +332,16 @@ class SmartNotificationDispatcherTest {
     }
 
     @Test
-    fun `streak saver skips a user who already studied today`() {
+    fun `streak saver skips a user whose streak survives tonight`() {
         val user     = testUser(id = 21L, currentStreak = 6)
         val schedule = testSchedule(user)
 
         every { notificationScheduleRepository.findStreakSaverCandidates(any(), any()) } returns listOf(schedule)
-        every { notificationTypeSelector.studiedToday(user) } returns true
+        every { notificationTypeSelector.streakEndsTonight(user) } returns false
 
         dispatcherAt(Instant.parse("2026-06-17T20:00:00Z")).dispatchStreakSaversForCurrentHour()
 
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -407,7 +356,7 @@ class SmartNotificationDispatcherTest {
 
         dispatcherAt(Instant.parse("2026-06-17T20:30:00Z")).dispatchStreakSaversForCurrentHour()
 
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -433,7 +382,7 @@ class SmartNotificationDispatcherTest {
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = capture(sentData)) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = capture(sentData), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(any(), any(), any()) }
@@ -444,7 +393,7 @@ class SmartNotificationDispatcherTest {
         assertEquals("vokab://review", sentData.captured["deep_link"])
         verifyOrder {
             notificationEngagementService.saveLog(1L, NotificationType.DUE_CARDS.name, any(), any(), any())
-            pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any())
+            pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any(), expiry = any())
             notificationEngagementService.recordSend(schedule, NotificationType.DUE_CARDS.name, 77L)
         }
     }
@@ -459,7 +408,7 @@ class SmartNotificationDispatcherTest {
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 77L
-        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any()) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = any(), expiry = any()) } returns listOf(
             NotificationResponse(success = false, error = "NOT_REGISTERED")
         )
         justRun { notificationEngagementService.deleteLog(77L) }
@@ -481,7 +430,7 @@ class SmartNotificationDispatcherTest {
         every { notificationTypeSelector.selectType(user, schedule) } returns NotificationType.DUE_CARDS
         every { notificationContentBuilder.build(user, NotificationType.DUE_CARDS, null) } returns payload
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } throws IllegalStateException("db down")
-        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = capture(sentData)) } returns listOf(
+        every { pushNotificationService.sendNotificationToUser(userId = 1L, title = any(), body = any(), data = capture(sentData), expiry = any()) } returns listOf(
             NotificationResponse(success = true)
         )
         justRun { notificationEngagementService.recordSend(any(), any(), any()) }
@@ -512,7 +461,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { comebackRescueService.sendablePlan(5L) } returns plannedRescue(5L)
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 88L
-        every { pushNotificationService.sendNotificationToUser(userId = 5L, title = "Gewitter, round 3", body = any(), data = capture(data)) } returns
+        every { pushNotificationService.sendNotificationToUser(userId = 5L, title = "Gewitter, round 3", body = any(), data = capture(data), expiry = any()) } returns
             listOf(NotificationResponse(success = true))
         justRun { notificationEngagementService.recordSend(schedule, NotificationType.COMEBACK_RESCUE.name, 88L) }
 
@@ -535,7 +484,7 @@ class SmartNotificationDispatcherTest {
         dispatcher.dispatchForCurrentHour()
 
         verify(exactly = 0) { comebackRescueService.sendablePlan(any()) }
-        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) }
+        verify(exactly = 0) { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -546,7 +495,7 @@ class SmartNotificationDispatcherTest {
         every { notificationScheduleRepository.findUsersToNotifyAtHour(any()) } returns listOf(schedule)
         every { comebackRescueService.sendablePlan(7L) } returns plannedRescue(7L)
         every { notificationEngagementService.saveLog(any(), any(), any(), any(), any()) } returns 89L
-        every { pushNotificationService.sendNotificationToUser(any(), any(), any(), any()) } returns
+        every { pushNotificationService.sendNotificationToUser(any(), any(), any(), any(), any(), any(), any()) } returns
             listOf(NotificationResponse(success = false))
         justRun { notificationEngagementService.deleteLog(89L) }
 

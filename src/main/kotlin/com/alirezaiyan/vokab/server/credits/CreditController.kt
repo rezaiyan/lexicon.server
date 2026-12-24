@@ -13,13 +13,15 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/credits")
 class CreditController(
     private val creditService: CreditService,
+    private val studyCredits: StudyCredits,
     private val properties: CreditProperties,
 ) {
     /** The caller's balance plus the price list, so the app never hardcodes costs or allowances. */
     @GetMapping
     fun balance(@AuthenticationPrincipal user: AuthUser): ResponseEntity<ApiResponse<CreditBalanceResponse>> {
         val balance = creditService.balance(user.id)
-        return ResponseEntity.ok(ApiResponse(success = true, data = balance.toResponse(properties)))
+        val studyReward = studyCredits.progress(user.id)
+        return ResponseEntity.ok(ApiResponse(success = true, data = balance.toResponse(properties, studyReward)))
     }
 }
 
@@ -42,9 +44,14 @@ data class CreditBalanceResponse(
     val costs: Map<String, Int>,
     /** Allowance per tier, e.g. for the paywall to show what premium includes. */
     val monthlyAllowances: Map<String, Int>,
+    /** Credits earned by studying; null when there is nothing to earn. */
+    val studyReward: StudyReward? = null,
 )
 
-internal fun CreditBalance.toResponse(properties: CreditProperties) = CreditBalanceResponse(
+internal fun CreditBalance.toResponse(
+    properties: CreditProperties,
+    studyReward: StudyReward? = null,
+) = CreditBalanceResponse(
     balance = balance,
     allowanceRemaining = allowanceRemaining,
     monthlyAllowance = monthlyAllowance,
@@ -53,4 +60,5 @@ internal fun CreditBalance.toResponse(properties: CreditProperties) = CreditBala
     tier = tier.name,
     costs = CreditAction.entries.associate { it.name to properties.costOf(it) },
     monthlyAllowances = AccessLevel.entries.associate { it.name to properties.allowanceFor(it) },
+    studyReward = studyReward,
 )

@@ -36,7 +36,8 @@ class InstructionGuardEvalTest {
     private val judge = InstructionJudge(
         OpenRouterClient(
             RestClient.builder(), properties, SimpleMeterRegistry(), AiCallTracker(Clock.systemUTC()),
-        ) { _, _, _ -> },
+            { _, _, _ -> },
+        ) {},
         PromptTemplates(),
         jacksonObjectMapper(),
     )

@@ -3,10 +3,12 @@ package com.alirezaiyan.vokab.server.credits
 import com.alirezaiyan.vokab.server.shared.InsufficientCreditsException
 import com.alirezaiyan.vokab.server.subscription.AccessLevel
 import com.alirezaiyan.vokab.server.subscription.FeatureAccessService
+import com.alirezaiyan.vokab.server.user.BenefitClaims
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -23,13 +25,18 @@ private val logger = KotlinLogging.logger {}
  *   tier's amount minus what was already spent from the allowance this period, so a period never
  *   yields more than the highest tier's allowance however often the tier flips;
  * - downgrade → the remaining allowance is clamped to the new tier's, the period is kept.
+ *
+ * Someone who deleted their account and came back continues the month they were in, without a second
+ * signup bonus ([BenefitClaims]).
  */
 @Service
 class CreditService(
     private val walletRepository: CreditWalletRepository,
     private val transactionRepository: CreditTransactionRepository,
+    private val holdRepository: CreditHoldRepository,
     private val properties: CreditProperties,
     private val featureAccessService: FeatureAccessService,
+    private val benefitClaims: BenefitClaims,
     private val clock: Clock,
 ) {
 
@@ -50,7 +57,8 @@ class CreditService(
 
     /**
      * Takes [action]'s cost, allowance first (it expires), then bonus.
-     * Returns null for a free action. Throws [InsufficientCreditsException] when the balance is short.
+     * The spend is on hold until [settle] or [refund]. Returns null for a free action.
+     * Throws [InsufficientCreditsException] when the balance is short.
      */
     @Transactional
     fun spend(userId: Long, action: CreditAction): CreditSpend? {
@@ -72,7 +80,15 @@ class CreditService(
             userId, CreditTransactionType.SPEND,
             allowanceDelta = -fromAllowance, bonusDelta = -fromBonus, action = action,
         )
-        return CreditSpend(transactionId = requireNotNull(entry.id), userId = userId, cost = cost)
+        val spendId = requireNotNull(entry.id)
+        holdRepository.save(CreditHold(spendId, userId, expiresAt = now().plus(HOLD)))
+        return CreditSpend(transactionId = spendId, userId = userId, cost = cost)
+    }
+
+    /** The user got what they paid for: the spend is final. */
+    @Transactional
+    fun settle(spend: CreditSpend) {
+        holdRepository.release(spend.transactionId)
     }
 
     /**
@@ -81,15 +97,16 @@ class CreditService(
      * exceeds the tier's monthly amount.
      */
     @Transactional
-    fun refund(spend: CreditSpend) {
-        val entry = transactionRepository.findById(spend.transactionId).orElse(null)
-        if (entry == null || entry.type != CreditTransactionType.SPEND || entry.userId != spend.userId) {
-            logger.warn { "Ignoring refund of unknown spend ${spend.transactionId} for userId=${spend.userId}" }
+    fun refund(userId: Long, spendId: Long) {
+        val entry = transactionRepository.findById(spendId).orElse(null)
+        if (entry == null || entry.type != CreditTransactionType.SPEND || entry.userId != userId) {
+            logger.warn { "Ignoring refund of unknown spend $spendId for userId=$userId" }
             return
         }
-        val wallet = currentWallet(spend.userId)
+        val wallet = currentWallet(userId)
+        holdRepository.release(spendId)
         // Checked under the wallet lock, so two refunds of one spend can't both pass
-        if (transactionRepository.existsByReferenceId(spend.transactionId)) return
+        if (transactionRepository.existsByReferenceId(spendId)) return
 
         val allowanceBack = if (entry.createdAt.isBefore(wallet.periodStart)) {
             0
@@ -102,15 +119,20 @@ class CreditService(
         wallet.bonusBalance += bonusBack
         wallet.updatedAt = now()
         record(
-            spend.userId, CreditTransactionType.REFUND,
+            userId, CreditTransactionType.REFUND,
             allowanceDelta = allowanceBack, bonusDelta = bonusBack,
-            action = entry.action, referenceId = spend.transactionId,
+            action = entry.action, referenceId = spendId,
         )
     }
 
-    /** Support/comp credits; they go to the bonus balance and never expire. */
+    /** Support/comp and invite credits; they go to the bonus balance and never expire. */
     @Transactional
-    fun grantBonus(userId: Long, amount: Int, note: String?): CreditBalance {
+    fun grantBonus(
+        userId: Long,
+        amount: Int,
+        note: String?,
+        type: CreditTransactionType = CreditTransactionType.ADMIN_GRANT,
+    ): CreditBalance {
         require(amount in 1..MAX_GRANT) { "amount must be between 1 and $MAX_GRANT" }
         val wallet = currentWallet(userId)
         // Overflow would wrap negative (and trip the column's >= 0 check); refuse instead
@@ -120,14 +142,14 @@ class CreditService(
             throw IllegalArgumentException("bonus balance would overflow")
         }
         wallet.updatedAt = now()
-        record(userId, CreditTransactionType.ADMIN_GRANT, bonusDelta = amount, note = note?.take(NOTE_MAX))
+        record(userId, type, bonusDelta = amount, note = note?.take(NOTE_MAX))
         logger.info { "Granted $amount bonus credits to userId=$userId" }
         return wallet.toBalance()
     }
 
     // ── Wallet lifecycle ─────────────────────────────────────────────────────────────────────
 
-    /** The locked, settled wallet; created with the signup bonus on first access. */
+    /** The locked, settled wallet; created on first access, with the signup bonus for a new person. */
     private fun currentWallet(userId: Long): CreditWallet {
         val level = featureAccessService.accessLevel(userId)
         val now = now()
@@ -137,17 +159,23 @@ class CreditService(
     }
 
     private fun create(userId: Long, level: AccessLevel, now: Instant): CreditWallet {
-        val allowance = properties.allowanceFor(level)
-        val bonus = properties.signupBonus
+        val earlier = benefitClaims.of(userId)
+        val running = earlier?.takeIf { now.isBefore(it.periodEnd) }
+        val carried = running?.allowanceUsed ?: 0
+        val allowance = (properties.allowanceFor(level) - carried).coerceAtLeast(0)
+        val bonus = if (earlier == null) properties.signupBonus else 0
         val created = walletRepository.insertIfAbsent(
-            userId, level.name, allowance, now, oneMonthAfter(now), bonus, now,
+            userId, level.name, allowance, running?.periodStart ?: now, running?.periodEnd ?: oneMonthAfter(now),
+            bonus, now,
         ) == 1
         if (created) {
             record(userId, CreditTransactionType.ALLOWANCE_RESET, allowanceDelta = allowance, note = level.name)
             if (bonus > 0) record(userId, CreditTransactionType.SIGNUP_BONUS, bonusDelta = bonus)
             logger.info { "Created credit wallet for userId=$userId: tier=$level, allowance=$allowance, bonus=$bonus" }
         }
-        return checkNotNull(walletRepository.findForUpdate(userId)) { "Credit wallet missing for userId=$userId" }
+        val wallet = checkNotNull(walletRepository.findForUpdate(userId)) { "Credit wallet missing for userId=$userId" }
+        if (created) wallet.carriedUse = carried
+        return wallet
     }
 
     private fun settle(wallet: CreditWallet, level: AccessLevel, now: Instant) {
@@ -183,14 +211,13 @@ class CreditService(
     /**
      * Raises the allowance for a mid-period upgrade without restarting the period. The allowance
      * becomes the new tier's monthly amount less what this period's spends already took from it
-     * (refunds counted), so flipping between tiers (e.g. toggling auto-renew) can't refill it:
-     * the most a period ever yields is the highest tier's allowance.
+     * (refunds and [CreditWallet.carriedUse] counted), so flipping between tiers (e.g. toggling
+     * auto-renew) can't refill it: the most a period ever yields is the highest tier's allowance.
      */
     private fun upgrade(wallet: CreditWallet, level: AccessLevel, allowance: Int, now: Instant) {
-        val spentThisPeriod = -transactionRepository.sumAllowanceDeltaSince(
-            wallet.userId, USAGE_TYPES, wallet.periodStart,
-        ).coerceAtMost(0L)
-        val target = (allowance.toLong() - spentThisPeriod).coerceIn(0L, allowance.toLong()).toInt()
+        val spentThisPeriod =
+            wallet.carriedUse + transactionRepository.allowanceUsedSince(wallet.userId, wallet.periodStart)
+        val target = (allowance - spentThisPeriod).coerceAtLeast(0)
         val delta = (target - wallet.allowanceRemaining).coerceAtLeast(0)
         wallet.tier = level
         wallet.allowanceRemaining += delta
@@ -208,6 +235,7 @@ class CreditService(
         wallet.allowanceRemaining = allowance
         wallet.periodStart = start
         wallet.periodEnd = oneMonthAfter(start)
+        wallet.carriedUse = 0
         wallet.updatedAt = now
         record(wallet.userId, CreditTransactionType.ALLOWANCE_RESET, allowanceDelta = delta, note = level.name)
     }
@@ -243,19 +271,19 @@ class CreditService(
 
     private fun now(): Instant = Instant.now(clock)
 
-    private fun oneMonthAfter(instant: Instant): Instant =
-        instant.atZone(ZoneOffset.UTC).plusMonths(1).toInstant()
-
     private companion object {
         const val NOTE_MAX = 128
 
+        /** Well past the longest AI call with all its retries, so running work is never refunded. */
+        val HOLD: Duration = Duration.ofMinutes(20)
+
         /** Largest single admin grant; a typo shouldn't mint millions of credits. */
         const val MAX_GRANT = 100_000
-
-        /** Ledger rows that reflect actual use of the allowance (spends and their refunds). */
-        val USAGE_TYPES = listOf(CreditTransactionType.SPEND, CreditTransactionType.REFUND)
     }
 }
+
+private fun oneMonthAfter(instant: Instant): Instant =
+    instant.atZone(ZoneOffset.UTC).plusMonths(1).toInstant()
 
 data class CreditBalance(
     val tier: AccessLevel,

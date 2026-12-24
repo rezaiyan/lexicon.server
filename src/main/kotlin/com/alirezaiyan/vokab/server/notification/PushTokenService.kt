@@ -1,7 +1,10 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.user.Platform
+import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.UserRepository
+import com.alirezaiyan.vokab.server.user.UserSettings
+import com.alirezaiyan.vokab.server.user.UserSettingsRepository
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -11,7 +14,8 @@ private val logger = KotlinLogging.logger {}
 @Service
 class PushTokenService(
     private val pushTokenRepository: PushTokenRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val userSettingsRepository: UserSettingsRepository,
 ) {
 
     @Transactional
@@ -19,10 +23,12 @@ class PushTokenService(
         userId: Long,
         token: String,
         platform: Platform,
-        deviceId: String?
+        deviceId: String?,
+        language: String? = null,
     ) {
-        userRepository.findById(userId)
+        val user = userRepository.findById(userId)
             .orElseThrow { IllegalArgumentException("User not found") }
+        if (language != null) rememberLanguage(user, language)
 
         if (pushTokenRepository.insertTokenIfAbsent(userId, token, platform.name, deviceId) == 0) {
             // A device token is unique to one app install, so a token already on file for another
@@ -36,6 +42,14 @@ class PushTokenService(
         }
         pushTokenRepository.reassignToken(userId, token, platform.name, deviceId)
         logger.info { "Push token registered for user: $userId, platform: $platform" }
+    }
+
+    /** Pushes are written in the language the app last ran in. */
+    private fun rememberLanguage(user: User, language: String) {
+        val settings = userSettingsRepository.findByUser(user) ?: UserSettings(user = user)
+        if (settings.id != null && settings.languageCode == language) return
+        settings.languageCode = language
+        userSettingsRepository.save(settings)
     }
 
     /** FCM/APNs reported [token] as no longer registered; whoever owns it, it can't receive pushes. */

@@ -26,7 +26,7 @@ class VocabularySuggestionServiceTest {
 
     private fun aiReturns(vararg words: String) {
         every {
-            aiService.generateVocabularyFromPreferences(any(), any(), any(), any(), any(), any())
+            aiService.generateVocabularyFromPreferences(any(), any(), any(), any(), any(), any(), any())
         } returns words.map(::item)
     }
 
@@ -49,6 +49,31 @@ class VocabularySuggestionServiceTest {
     }
 
     @Test
+    fun `an onboarding list is stored for everyone with the same options, a short one is not`() {
+        aiReturns("a")
+        service.suggestForOnboarding("German", "beginner", "English", listOf("Travel", "Work"))
+        assertEquals(null, service.storedForOnboarding("German", "beginner", "English", listOf("Travel", "Work")))
+
+        aiReturns("a", "b", "c")
+        val list = service.suggestForOnboarding("German", "beginner", "English", listOf("Travel", "Work"))
+
+        assertEquals(list, service.storedForOnboarding("german", "Beginner", "English", listOf("work", "travel")))
+        assertEquals(null, service.storedForOnboarding("German", "beginner", "Persian", listOf("Travel", "Work")))
+    }
+
+    @Test
+    fun `suggestForUser tells the AI which words the learner has`() {
+        every { wordService.getExistingTermKeys(any(), any()) } returns setOf("haus")
+        every {
+            aiService.generateVocabularyFromPreferences(any(), any(), any(), any(), any(), any(), setOf("haus"))
+        } returns listOf(item("Baum"))
+
+        val response = service.suggestForUser(user.requireId(), "German", "beginner", "English")
+
+        assertEquals(listOf("Baum"), response.items.map { it.originalWord })
+    }
+
+    @Test
     fun `suggestForUser returns the number of words the learner asked for`() {
         every { wordService.getExistingTermKeys(any(), any()) } returns emptySet()
         every {
@@ -61,6 +86,23 @@ class VocabularySuggestionServiceTest {
         )
 
         assertEquals(listOf("a", "b"), response.items.map { it.originalWord })
+    }
+
+    @Test
+    fun `suggestForUser asks for the client's count unless the learner wrote a number`() {
+        every { wordService.getExistingTermKeys(any(), any()) } returns emptySet()
+        every {
+            aiService.generateVocabularyFromPreferences(any(), any(), any(), any(), any(), any(), any())
+        } returns listOf("a", "b", "c").map(::item)
+        val asked = LearnerPreferences(instruction = ScreenedInstruction(ScreenedIntent("Food"), itemCount = 2))
+
+        val byClient = service.suggestForUser(user.requireId(), "German", "beginner", "English", count = 1)
+        val byLearner = service.suggestForUser(
+            user.requireId(), "German", "beginner", "English", preferences = asked, count = 1,
+        )
+
+        assertEquals(1, byClient.items.size)
+        assertEquals(2, byLearner.items.size)
     }
 
     @Test

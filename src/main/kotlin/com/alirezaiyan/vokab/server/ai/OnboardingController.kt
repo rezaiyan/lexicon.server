@@ -63,6 +63,12 @@ class OnboardingController(
             logger.warn { "Onboarding rate limit exceeded for IP $clientIp" }
             throw RateLimitExceededException("Rate limit exceeded. Please try again in a minute.")
         }
+        vocabularySuggestionService.storedForOnboarding(
+            targetLanguage = request.targetLanguage,
+            currentLevel = request.currentLevel,
+            nativeLanguage = request.nativeLanguage,
+            interests = request.interests,
+        )?.let { return ResponseEntity.ok(ApiResponse(success = true, data = it)) }
         // Checked after the per-IP limit, so one throttled client can't drain the shared budget
         rateLimitConfig.getOnboardingGlobalBucket().consumeOrThrow {
             logger.warn { "Onboarding global AI budget exhausted; refusing request from $clientIp" }

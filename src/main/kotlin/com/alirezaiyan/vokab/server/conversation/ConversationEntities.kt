@@ -83,7 +83,28 @@ class ConversationSession(
 
     @Column(name = "ended_at")
     var endedAt: Instant? = null,
+
+    /** End of the lease of the request working on this session (see [ConversationLeases]). */
+    @Column(name = "busy_until")
+    var busyUntil: Instant? = null,
 ) : JpaEntity<Long>()
+
+/** One row per learner who ever started a conversation: the lease of the start in progress, if any. */
+@Entity
+@Table(name = "conversation_start_leases")
+class ConversationStartLease(
+    @Id
+    @Column(name = "user_id")
+    val userId: Long,
+
+    @Column(name = "busy_until")
+    var busyUntil: Instant? = null,
+) : JpaEntity<Long>() {
+    override val id: Long get() = userId
+
+    /** The id is assigned by us, never by the database. */
+    override fun isTransient(): Boolean = false
+}
 
 /** One exchange: what the learner said (as transcribed on the device) and the partner's answer. */
 @Entity

@@ -5,6 +5,7 @@ import com.alirezaiyan.vokab.server.shared.JpaEntity
 
 @Entity
 @Table(name = "user_settings")
+@Suppress("LongParameterList") // one constructor parameter per column
 class UserSettings(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

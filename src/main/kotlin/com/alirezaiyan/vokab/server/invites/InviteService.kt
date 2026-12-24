@@ -4,6 +4,8 @@ import com.alirezaiyan.vokab.server.analytics.FirstReviewRecorded
 import com.alirezaiyan.vokab.server.credits.CreditService
 import com.alirezaiyan.vokab.server.credits.CreditTransactionType
 import com.alirezaiyan.vokab.server.shared.AppProperties
+import com.alirezaiyan.vokab.server.shared.DomainEvent
+import com.alirezaiyan.vokab.server.shared.DomainEventPublisher
 import com.alirezaiyan.vokab.server.shared.randomToken
 import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.user.UserRepository
@@ -17,6 +19,13 @@ import java.time.Duration
 import java.time.Instant
 
 private val logger = KotlinLogging.logger {}
+
+/** A friend did their first review: [inviterId] and the friend each got [credits]. */
+data class InviteRewarded(
+    val inviterId: Long,
+    val credits: Int,
+    override val occurredAt: Instant,
+) : DomainEvent
 
 private const val CODE_BYTES = 6
 
@@ -38,6 +47,7 @@ class InviteService(
     private val benefitClaims: BenefitClaims,
     private val properties: InviteProperties,
     private val appProperties: AppProperties,
+    private val eventPublisher: DomainEventPublisher,
     private val clock: Clock,
 ) {
     @Transactional
@@ -93,6 +103,7 @@ class InviteService(
                 it, properties.credits, note = "invite ${invite.id}", type = CreditTransactionType.INVITE_BONUS,
             )
         }
+        eventPublisher.publish(InviteRewarded(invite.inviterId, properties.credits, now()))
         logger.info { "Rewarded invite ${invite.id} with ${properties.credits} credits each" }
     }
 

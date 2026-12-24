@@ -27,6 +27,8 @@ class CreditControllerTest {
 
     @MockitoBean private lateinit var creditService: CreditService
 
+    @MockitoBean private lateinit var studyCredits: StudyCredits
+
     private val auth = UsernamePasswordAuthenticationToken(AuthUser(4), null, emptyList())
 
     @Test
@@ -39,6 +41,10 @@ class CreditControllerTest {
                 bonusBalance = 15,
                 periodEndsAt = Instant.parse("2026-11-09T10:00:00Z"),
             )
+        )
+
+        `when`(studyCredits.progress(4)).thenReturn(
+            StudyReward(credits = 1, earnedToday = true, earnedThisMonth = 5, monthlyLimit = 12)
         )
 
         mockMvc.perform(get("/api/v1/credits").with(authentication(auth)))
@@ -54,5 +60,9 @@ class CreditControllerTest {
             .andExpect(jsonPath("$.data.costs.AI_SUGGESTION").value(3))
             .andExpect(jsonPath("$.data.costs.AI_SUGGESTION_GUIDED").value(3))
             .andExpect(jsonPath("$.data.monthlyAllowances.PREMIUM").value(300))
+            .andExpect(jsonPath("$.data.studyReward.credits").value(1))
+            .andExpect(jsonPath("$.data.studyReward.earnedToday").value(true))
+            .andExpect(jsonPath("$.data.studyReward.earnedThisMonth").value(5))
+            .andExpect(jsonPath("$.data.studyReward.monthlyLimit").value(12))
     }
 }

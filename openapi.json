@@ -2396,6 +2396,13 @@
           "periodEndsAt" : {
             "type" : "string"
           },
+          "studyReward" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/StudyReward"
+            }, {
+              "type" : "null"
+            } ]
+          },
           "tier" : {
             "type" : "string"
           }
@@ -4634,6 +4641,27 @@
           }
         },
         "required" : [ "accuracyPercent", "daysStudied", "totalCardsReviewed", "totalCorrect", "totalSessions", "totalStudyTimeMs", "uniqueWordsReviewed", "wordsMasteredCount" ],
+        "type" : "object"
+      },
+      "StudyReward" : {
+        "properties" : {
+          "credits" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "earnedThisMonth" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "earnedToday" : {
+            "type" : "boolean"
+          },
+          "monthlyLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "credits", "earnedThisMonth", "earnedToday", "monthlyLimit" ],
         "type" : "object"
       },
       "StudySessionResponse" : {

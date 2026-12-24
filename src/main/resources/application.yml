@@ -156,6 +156,9 @@ app:
     free-monthly-allowance: ${CREDITS_FREE_MONTHLY:5}
     trial-monthly-allowance: ${CREDITS_TRIAL_MONTHLY:30}
     premium-monthly-allowance: ${CREDITS_PREMIUM_MONTHLY:300}
+    # One finished review round a day earns this many bonus credits, up to the limit a calendar month
+    study-reward: ${CREDITS_STUDY_REWARD:1}
+    study-reward-monthly-limit: ${CREDITS_STUDY_REWARD_LIMIT:12}
     costs:
       # One flat price per source, own words or not; the _GUIDED actions only label the ledger
       PHOTO_EXTRACTION: ${CREDITS_COST_PHOTO:4}

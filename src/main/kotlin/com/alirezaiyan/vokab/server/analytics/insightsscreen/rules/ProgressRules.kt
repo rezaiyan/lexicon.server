@@ -6,10 +6,11 @@ import com.alirezaiyan.vokab.server.analytics.insightsscreen.CoachCardDto
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.CoachRule
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.LearnerSnapshot
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.card
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.countText
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.lastWeek
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.nextMilestone
-import com.alirezaiyan.vokab.server.analytics.insightsscreen.plural
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.reviewsIn
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.text
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.thisWeek
 import org.springframework.stereotype.Component
 
@@ -24,9 +25,9 @@ class MilestoneNearRule : CoachRule {
         if (remaining > MAX_REMAINING) return null
         return card(
             snapshot,
-            title = "${plural(remaining, "word")} from $next mastered",
-            body = "Words that reach the last stage count as mastered. A focused session could get you there.",
-            action = CoachActionDto(CoachActionKind.START_REVIEW, label = "Keep going"),
+            title = snapshot.countText("coach.milestoneNear.title", remaining, next),
+            body = snapshot.text("coach.milestoneNear.body"),
+            action = CoachActionDto(CoachActionKind.START_REVIEW, label = snapshot.text("action.keepGoing")),
         )
     }
 
@@ -44,28 +45,28 @@ class WeekTrendRule : CoachRule {
     override fun evaluate(snapshot: LearnerSnapshot): CoachCardDto {
         val thisWeek = snapshot.reviewsIn(snapshot.thisWeek()).size
         val lastWeek = snapshot.reviewsIn(snapshot.lastWeek()).size
-        val action = CoachActionDto(CoachActionKind.START_REVIEW, label = "Review now")
+        val action = CoachActionDto(CoachActionKind.START_REVIEW, label = snapshot.text("action.reviewNow"))
         return when {
             thisWeek == 0 -> card(
                 snapshot,
-                title = "Start your week",
-                body = "Your first review this week gets the ball rolling.",
+                title = snapshot.text("coach.weekTrend.start.title"),
+                body = snapshot.text("coach.weekTrend.start.body"),
                 action = action,
             )
             thisWeek >= lastWeek -> card(
                 snapshot,
-                title = "${plural(thisWeek, "review")} this week",
+                title = snapshot.countText("coach.weekTrend.title", thisWeek),
                 body = if (lastWeek == 0) {
-                    "Great start. Keep it up."
+                    snapshot.text("coach.weekTrend.firstWeek.body")
                 } else {
-                    "That's ${thisWeek - lastWeek} more than last week. Nice momentum."
+                    snapshot.text("coach.weekTrend.ahead.body", thisWeek - lastWeek)
                 },
                 action = action,
             )
             else -> card(
                 snapshot,
-                title = "${plural(thisWeek, "review")} this week",
-                body = "${lastWeek - thisWeek} more to match last week",
+                title = snapshot.countText("coach.weekTrend.title", thisWeek),
+                body = snapshot.text("coach.weekTrend.behind.body", lastWeek - thisWeek),
                 action = action,
             )
         }

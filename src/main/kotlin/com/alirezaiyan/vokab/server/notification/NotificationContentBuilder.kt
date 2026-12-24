@@ -2,26 +2,18 @@ package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.shared.bestEffort
 import com.alirezaiyan.vokab.server.user.requireId
-import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
 import com.alirezaiyan.vokab.server.user.User
-import com.alirezaiyan.vokab.server.user.personName
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType.*
-import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.Locale
 import com.alirezaiyan.vokab.server.analytics.LearnerSignals
 import com.alirezaiyan.vokab.server.ai.DailyInsightService
-import com.alirezaiyan.vokab.server.study.MilestoneDetector
-import com.alirezaiyan.vokab.server.ai.AiService
 import com.alirezaiyan.vokab.server.study.UserProgressService
-
-private val logger = KotlinLogging.logger {}
 
 data class NotificationPayload(
     val title: String,
@@ -30,70 +22,66 @@ data class NotificationPayload(
     val type: NotificationType
 )
 
-/** Words store ISO codes ("de"); learners should read "German". Unknown codes stay as stored. */
-private fun languageName(code: String): String {
-    val name = Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
-    return if (name.isBlank() || name.equals(code, ignoreCase = true)) code else name
-}
-
 /**
  * Streak days are UTC days (see StreakService), so the user's local midnight is not the
  * deadline; say how long is left instead.
  */
-private fun streakDeadline(now: Instant): String {
+private fun streakDeadline(now: Instant, texts: PushTexts): String {
     val nextUtcMidnight = LocalDate.ofInstant(now, ZoneOffset.UTC).plusDays(1)
         .atStartOfDay().toInstant(ZoneOffset.UTC)
     val hoursLeft = Duration.between(now, nextUtcMidnight).toHours()
-    return if (hoursLeft < 1) "within the hour" else "in ${hoursLeft}h"
+    return if (hoursLeft < 1) texts["streak.soon"] else texts["streak.hours", hoursLeft]
 }
 
-private fun biteBody(bite: DueBite?): String = when {
-    bite == null -> "A short review keeps them fresh."
-    bite.mostlyKnown -> "Most of them you already know. Quick win?"
-    else -> "A short round, then you're done for now."
+private fun biteBody(bite: DueBite?, texts: PushTexts): String = when {
+    bite == null -> texts["bite.any"]
+    bite.mostlyKnown -> texts["bite.known"]
+    else -> texts["bite.new"]
 }
+
+/** Longer entries (phrases, sentences) would be cut off in a notification title. */
+private const val MAX_TITLE_WORD = 30
+
+/** The push itself is a moment of recall: the word the review opens with. Null without a short enough word. */
+private fun wordTitle(bite: DueBite?, texts: PushTexts): String? =
+    bite?.firstWord?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_TITLE_WORD }?.let { texts["word.title", it] }
 
 private fun biteLink(bite: DueBite?, fallback: String): String =
     bite?.let { "vokab://review/words?ids=${it.wordIds.joinToString(",")}" } ?: fallback
 
 @Service
 class NotificationContentBuilder(
-    private val aiService: AiService,
     private val userProgressService: UserProgressService,
     private val learnerSignals: LearnerSignals,
     private val dailyInsightService: DailyInsightService,
-    private val milestoneDetector: MilestoneDetector,
     private val dueWordQueries: DueWordQueries,
+    private val pushLanguage: PushLanguage,
     private val clock: Clock,
 ) {
-    fun build(user: User, type: NotificationType, contentHint: String? = null): NotificationPayload {
+    /** The push for [type], or null when there is nothing true to say: then nothing is sent. */
+    fun build(user: User, type: NotificationType, contentHint: String? = null): NotificationPayload? {
+        val texts = pushLanguage.textsFor(user.requireId())
         return when (type) {
-            STREAK_RISK        -> buildStreakRisk(user)
-            PROGRESS_MILESTONE -> buildMilestone(user)
-            WEEKLY_PREVIEW     -> buildWeeklyPreview(user)
-            DUE_CARDS          -> buildDueCards(user)
-            COMEBACK_ALERT     -> buildComebackAlert(user)
-            DAILY_INSIGHT      -> buildDailyInsight(user)
-            REVIEW_REMINDER    -> buildReviewReminder(user)
-            MOTIVATION         -> buildMotivation(user, contentHint)
-            ADD_WORDS          -> buildAddWords()
+            STREAK_RISK        -> buildStreakRisk(user, texts)
+            WEEKLY_PREVIEW     -> buildWeeklyPreview(user, texts)
+            DUE_CARDS          -> buildDueCards(user, texts)
+            COMEBACK_ALERT     -> buildComebackAlert(user, texts)
+            DAILY_INSIGHT      -> buildDailyInsight(user, texts)
+            REVIEW_REMINDER    -> buildReviewReminder(user, texts)
+            MOTIVATION         -> buildMotivation(user, contentHint, texts)
+            ADD_WORDS          -> buildAddWords(texts)
             WORD_RUSH,
-            LISTENING          -> buildPracticeNudge(user, type)
+            LISTENING          -> buildPracticeNudge(user, type, texts)
             COMEBACK_RESCUE    -> error("Comeback rescue pushes are built from their plan by RescuePushBuilder")
             NONE               -> error("Should not build payload for NONE type")
         }
     }
 
-    private fun buildStreakRisk(user: User): NotificationPayload {
-        val stats = userProgressService.calculateProgressStats(user.requireId())
-        val deadline = streakDeadline(Instant.now(clock))
-        val fallback = "Your ${user.currentStreak}-day streak resets $deadline. One short review keeps it alive! 🔥"
-        val body = aiCopyOr(fallback) {
-            aiService.generateStreakReminderMessage(user.currentStreak, user.personName, stats)
-        }
+    private fun buildStreakRisk(user: User, texts: PushTexts): NotificationPayload {
+        val deadline = streakDeadline(Instant.now(clock), texts)
         return NotificationPayload(
-            title = "Your ${user.currentStreak}-day streak resets $deadline 🔥",
-            body = body,
+            title = texts["streak.title", user.currentStreak, deadline],
+            body = texts["streak.body", user.currentStreak, deadline],
             data = mapOf(
                 "type" to "streak_risk",
                 "current_streak" to user.currentStreak.toString(),
@@ -103,10 +91,10 @@ class NotificationContentBuilder(
         )
     }
 
-    private fun buildAddWords(): NotificationPayload =
+    private fun buildAddWords(texts: PushTexts): NotificationPayload =
         NotificationPayload(
-            title = "Start your word list ✨",
-            body = "Add a few words you want to learn, or snap a photo of a text and let Lexicon pick them out.",
+            title = texts["add.title"],
+            body = texts["add.body"],
             data = mapOf(
                 "type" to "add_words",
                 "deep_link" to "vokab://words/add"
@@ -114,23 +102,24 @@ class NotificationContentBuilder(
             type = ADD_WORDS
         )
 
-    private fun buildPracticeNudge(user: User, type: NotificationType): NotificationPayload {
+    private fun buildPracticeNudge(user: User, type: NotificationType, texts: PushTexts): NotificationPayload {
         val history = bestEffort("Practice history for user=${user.id}") {
             learnerSignals.practiceHistory(user.requireId())
         }
-        return practiceNudgePayload(type, history, Instant.now(clock))
+        return practiceNudgePayload(type, history, Instant.now(clock), texts)
     }
 
-    private fun buildDueCards(user: User): NotificationPayload {
+    private fun buildDueCards(user: User, texts: PushTexts): NotificationPayload {
         val stats = userProgressService.calculateProgressStats(user.requireId())
         val primaryLang = bestEffort("Primary language for user=${user.id}") {
             learnerSignals.primaryTargetLanguage(user.requireId())
-        }?.let(::languageName) ?: "vocabulary"
+        }?.let(texts::languageName)
         val bite = dueBite(user)
         return NotificationPayload(
-            title = bite?.let { "📚 ${it.wordIds.size} $primaryLang words, about ${it.minutes} min" }
-                ?: "📚 Your $primaryLang words are ready",
-            body = biteBody(bite),
+            title = wordTitle(bite, texts)
+                ?: primaryLang?.let { texts["due.title", it] }
+                ?: texts["due.title.any"],
+            body = listOfNotNull(bite?.let { size(it, primaryLang, texts) }, biteBody(bite, texts)).joinToString(" "),
             data = mapOf(
                 "type" to "due_cards",
                 "due_count" to stats.dueCards.toString(),
@@ -139,6 +128,13 @@ class NotificationContentBuilder(
             type = DUE_CARDS
         )
     }
+
+    private fun size(bite: DueBite, language: String?, texts: PushTexts): String =
+        if (language == null) {
+            texts.count("size", bite.wordIds.size, bite.minutes)
+        } else {
+            texts.count("due.size", bite.wordIds.size, language, bite.minutes)
+        }
 
     /**
      * The few words a due push offers instead of the whole backlog; null when none are due or
@@ -149,11 +145,11 @@ class NotificationContentBuilder(
             DueBite.pick(dueWordQueries.dueWords(user.requireId(), clock.millis()))
         }
 
-    private fun buildComebackAlert(user: User): NotificationPayload {
-        val word = learnerSignals.topDifficultWord(user.requireId()) ?: return buildFallbackInsight()
+    private fun buildComebackAlert(user: User, texts: PushTexts): NotificationPayload? {
+        val word = learnerSignals.topDifficultWord(user.requireId()) ?: return null
         return NotificationPayload(
-            title = "\"${word.wordText}\" wants a rematch 🔄",
-            body = "You've missed this one recently. 60 seconds to lock it in.",
+            title = texts["rematch.title", word.wordText],
+            body = texts["rematch.body"],
             data = mapOf(
                 "type" to "comeback_alert",
                 "word_id" to word.wordId.toString(),
@@ -164,17 +160,22 @@ class NotificationContentBuilder(
         )
     }
 
-    private fun buildWeeklyPreview(user: User): NotificationPayload {
+    private fun buildWeeklyPreview(user: User, texts: PushTexts): NotificationPayload {
         val report = learnerSignals.weeklyReport(user.requireId())
+        val known = report.wordsMastered
         val changePercent = report.changePercent ?: 0.0
         val trend = when {
-            changePercent > 5  -> "▲ ${changePercent.toInt()}% more than last week"
-            changePercent < -5 -> "▼ ${(-changePercent).toInt()}% less than last week"
-            else -> "steady pace"
+            changePercent > 5  -> texts["week.up", changePercent.toInt()]
+            changePercent < -5 -> texts["week.down", (-changePercent).toInt()]
+            else -> texts["week.steady"]
         }
         return NotificationPayload(
-            title = "Your week in review 📊",
-            body = "${report.cardsReviewed} cards · ${report.accuracyPercent.toInt()}% accuracy · $trend",
+            title = texts["week.title"],
+            body = if (known == 0) {
+                texts["week.numbers", report.cardsReviewed, report.accuracyPercent.toInt(), trend]
+            } else {
+                texts.count("week.known", known)
+            },
             data = mapOf(
                 "type" to "weekly_preview",
                 "deep_link" to "vokab://stats/weekly"
@@ -183,29 +184,10 @@ class NotificationContentBuilder(
         )
     }
 
-    private fun buildMilestone(user: User): NotificationPayload {
-        val milestone = milestoneDetector.getPendingMilestone(user)
-            ?: return buildFallbackInsight()
-        val body = aiCopyOr("You hit a new milestone: ${milestone.description}! 🏆") {
-            aiService.generateMilestoneMessage(milestone, user.personName)
-        }
+    private fun buildDailyInsight(user: User, texts: PushTexts): NotificationPayload? {
+        val insight = dailyInsightService.generateDailyInsightForUser(user) ?: return null
         return NotificationPayload(
-            title = milestone.title,
-            body = body,
-            data = mapOf(
-                "type" to "milestone",
-                "milestone_type" to milestone.type,
-                "deep_link" to "vokab://stats/progress"
-            ),
-            type = PROGRESS_MILESTONE
-        )
-    }
-
-    private fun buildDailyInsight(user: User): NotificationPayload {
-        val insight = dailyInsightService.generateDailyInsightForUser(user)
-            ?: return buildFallbackInsight()
-        return NotificationPayload(
-            title = "💡 Your vocabulary insight",
+            title = texts["insight.title"],
             body = insight.insightText,
             data = mapOf(
                 "type" to "daily_insight",
@@ -216,15 +198,15 @@ class NotificationContentBuilder(
         )
     }
 
-    private fun buildReviewReminder(user: User): NotificationPayload {
+    private fun buildReviewReminder(user: User, texts: PushTexts): NotificationPayload {
         val bite = dueBite(user)
         val body = if (bite != null) {
-            "${bite.wordIds.size} words, about ${bite.minutes} min. ${biteBody(bite)}"
+            "${size(bite, language = null, texts)} ${biteBody(bite, texts)}"
         } else {
-            "Time for your daily vocabulary review. Keep the streak going!"
+            texts["review.body"]
         }
         return NotificationPayload(
-            title = "📚 Time to review!",
+            title = wordTitle(bite, texts) ?: texts["review.title"],
             body = body,
             data = mapOf(
                 "type" to "review_reminder",
@@ -235,58 +217,27 @@ class NotificationContentBuilder(
     }
 
     /**
-     * AI-advised motivational re-engagement notification.
-     * contentHint selects the emotional angle; all copy is pre-written (no AI generation).
+     * AI-advised re-engagement push. contentHint picks the angle; all copy is pre-written, and none of it
+     * blames the learner for being away or promises what a review can't give.
      */
-    private fun buildMotivation(user: User, contentHint: String?): NotificationPayload {
-        val stats = bestEffort("Progress stats for user=${user.id}") {
+    private fun buildMotivation(user: User, contentHint: String?, texts: PushTexts): NotificationPayload {
+        val dueCards = bestEffort("Progress stats for user=${user.id}") {
             userProgressService.calculateProgressStats(user.requireId())
-        }
-        val dueCards = stats?.dueCards ?: 0
+        }?.dueCards ?: 0
+        val streak = user.currentStreak
 
-        val (title, body) = when (contentHint) {
-            "loss_aversion" -> {
-                val streak = user.currentStreak
-                if (streak > 0) {
-                    "Your ${streak}-day streak is at risk 🔥" to
-                        "Don't lose the progress you've built. One quick session keeps it alive."
-                } else {
-                    "Your vocabulary is fading 📉" to
-                        "Words you worked hard to learn need a refresh. Come back and lock them in."
-                }
-            }
-            "curiosity" -> {
-                if (dueCards > 0) {
-                    "Something's waiting for you 👀" to
-                        "$dueCards words are piling up. Some you've never gotten right. Ready?"
-                } else {
-                    "Your vocabulary has a gap 🔍" to
-                        "There are words in your list you haven't seen in a while. Curious which ones?"
-                }
-            }
-            "social_proof" ->
-                "Others are getting ahead 📈" to
-                    "Learners like you are reviewing daily. A few minutes today puts you back in the game."
-            "fresh_start" ->
-                "Every expert started somewhere 🌱" to
-                    "It's never too late to pick it up again. Start fresh — no judgment, just progress."
-            "achievement" -> {
-                if (dueCards > 0) {
-                    "You're closer than you think 🏆" to
-                        "Review $dueCards words today and you'll hit your next milestone. That's it."
-                } else {
-                    "A milestone is within reach 🏆" to
-                        "You're just a few reviews away from your next achievement. Don't stop now."
-                }
-            }
-            else ->
-                "Time to get back on track 💪" to
-                    "Your vocabulary is waiting. A short session today makes all the difference."
+        val (key, number) = when (contentHint) {
+            "loss_aversion" -> if (streak > 0) "nudge.streak" to streak else "nudge.refresh" to 0
+            "curiosity" -> (if (dueCards > 0) "nudge.curious.due" else "nudge.curious") to dueCards
+            "social_proof" -> "nudge.small" to 0
+            "fresh_start" -> "nudge.fresh" to 0
+            "achievement" -> (if (dueCards > 0) "nudge.step.due" else "nudge.step") to dueCards
+            else -> "nudge" to 0
         }
 
         return NotificationPayload(
-            title = title,
-            body = body,
+            title = texts["$key.title", number],
+            body = texts["$key.body", number],
             data = mapOf(
                 "type" to "motivation",
                 "deep_link" to "vokab://review"
@@ -294,22 +245,4 @@ class NotificationContentBuilder(
             type = MOTIVATION
         )
     }
-
-    private fun buildFallbackInsight(): NotificationPayload {
-        return NotificationPayload(
-            title = "💡 Keep up the great work!",
-            body = "Every word you review brings you closer to fluency.",
-            data = mapOf("type" to "daily_insight", "deep_link" to "vokab://insights"),
-            type = DAILY_INSIGHT
-        )
-    }
-
-    /** AI-written copy, or [fallback] when the AI is unavailable: the notification still goes out. */
-    private inline fun aiCopyOr(fallback: String, generate: () -> String): String =
-        try {
-            generate()
-        } catch (e: UpstreamServiceException) {
-            logger.warn { "AI notification copy unavailable, using fallback: ${e.message}" }
-            fallback
-        }
 }

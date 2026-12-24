@@ -19,6 +19,7 @@ fun snapshot(
     difficultWords: List<WordAccuracy> = emptyList(),
     comebackWords: List<WordRef> = emptyList(),
     wordRush: WordRushSummary? = null,
+    locale: java.util.Locale = java.util.Locale.ENGLISH,
 ) = LearnerSnapshot(
     zone = now.zone,
     now = now,
@@ -31,6 +32,7 @@ fun snapshot(
     difficultWords = difficultWords,
     comebackWords = comebackWords,
     wordRush = wordRush,
+    locale = locale,
 )
 
 /** [localDateTime] is ISO local date-time in [zone], e.g. "2026-06-16T09:00". */

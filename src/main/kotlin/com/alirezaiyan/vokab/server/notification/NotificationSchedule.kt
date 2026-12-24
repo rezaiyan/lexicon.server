@@ -1,8 +1,6 @@
 package com.alirezaiyan.vokab.server.notification
 
 import jakarta.persistence.*
-import org.hibernate.annotations.JdbcTypeCode
-import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.time.LocalDate
 import com.alirezaiyan.vokab.server.shared.JpaEntity
@@ -10,6 +8,7 @@ import com.alirezaiyan.vokab.server.user.User
 
 @Entity
 @Table(name = "notification_schedule")
+@Suppress("LongParameterList") // one constructor parameter per column
 class NotificationSchedule(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     override val id: Long = 0,
@@ -41,10 +40,6 @@ class NotificationSchedule(
 
     @Column(name = "suppressed_until")
     var suppressedUntil: LocalDate? = null,
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "last_milestone_snapshot", columnDefinition = "jsonb")
-    var lastMilestoneSnapshot: String? = null,
 
     // Engagement segment — computed nightly from notification_log history
     @Column(name = "engagement_segment", nullable = false)

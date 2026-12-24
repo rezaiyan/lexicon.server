@@ -23,7 +23,7 @@ internal object McpLoginPage {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect to Lexicon</title>
+<title>Connect to Hamava</title>
 <style>
   :root { --bg: #f7f5fb; --card: #ffffff; --text: #1d1b20; --muted: #625b71; --accent: #6750a4; --error: #b3261e; }
   @media (prefers-color-scheme: dark) {
@@ -44,8 +44,8 @@ internal object McpLoginPage {
 </head>
 <body>
 <main>
-  <h1>Connect to Lexicon</h1>
-  <p>Sign in with the Google account you use in Lexicon. Next you'll choose what the AI app may access.</p>
+  <h1>Connect to Hamava</h1>
+  <p>Sign in with the Google account you use in Hamava. Next you'll choose what the AI app may access.</p>
   <button id="google" type="button">Continue with Google</button>
   <p id="error" role="alert"></p>
 </main>

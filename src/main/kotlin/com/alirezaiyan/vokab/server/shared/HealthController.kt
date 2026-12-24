@@ -98,7 +98,7 @@ class HealthController(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lexicon Server — Status</title>
+    <title>Hamava Server — Status</title>
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -236,7 +236,7 @@ class HealthController(
 
     <div class="brand">
         <div class="brand-icon">📚</div>
-        <div class="brand-name">Lexicon Server</div>
+        <div class="brand-name">Hamava Server</div>
         <div class="brand-tag">API Status</div>
     </div>
 
@@ -294,7 +294,7 @@ class HealthController(
     </div>
 
     <div class="divider"></div>
-    <div class="footer">Lexicon Vocabulary Learning · vokab.alirezaiyan.com</div>
+    <div class="footer">Hamava Vocabulary Learning · hamava.alirezaiyan.com</div>
 
 </body>
 </html>"""

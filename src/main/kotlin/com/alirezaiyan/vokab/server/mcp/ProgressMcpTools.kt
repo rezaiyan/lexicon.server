@@ -23,7 +23,7 @@ class ProgressMcpTools(
         name = "get_difficult_words",
         description = "The words the learner gets wrong most often in reviews (at least $MIN_REVIEWS reviews), " +
             "hardest first. Good material for extra practice.",
-        title = "Get my difficult Lexicon words",
+        title = "Get my difficult Hamava words",
         annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
         generateOutputSchema = true,
     )
@@ -53,7 +53,7 @@ class ProgressMcpTools(
         name = "get_weekly_report",
         description = "This week's study summary: cards reviewed (and change from last week), accuracy, " +
             "words mastered, study time, sessions and the best day.",
-        title = "Get my Lexicon weekly report",
+        title = "Get my Hamava weekly report",
         annotations = McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, openWorldHint = false),
         generateOutputSchema = true,
     )

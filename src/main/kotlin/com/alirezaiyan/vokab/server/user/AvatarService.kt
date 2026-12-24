@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.Paths
 
 private val logger = KotlinLogging.logger {}
@@ -59,7 +58,7 @@ class AvatarService(
         Files.createDirectories(uploadPath)
 
         // Delete old avatar file if exists
-        deleteAvatarFile(userId, uploadPath)
+        deleteAvatarFiles(userId)
 
         val filename = "avatar_${userId}_${clock.millis()}.${extension}"
         val filePath = uploadPath.resolve(filename)
@@ -79,8 +78,7 @@ class AvatarService(
         val user = userRepository.findById(userId)
             .orElseThrow { IllegalArgumentException("User not found") }
 
-        val uploadPath = Paths.get(uploadDir)
-        deleteAvatarFile(userId, uploadPath)
+        deleteAvatarFiles(userId)
 
         user.profileImageUrl = null
         userRepository.save(user)
@@ -88,7 +86,9 @@ class AvatarService(
         logger.info { "Avatar deleted for user $userId" }
     }
 
-    private fun deleteAvatarFile(userId: Long, uploadPath: Path) {
+    /** Removes the photo files only; [deleteAvatar] also clears the user's photo URL. */
+    fun deleteAvatarFiles(userId: Long) {
+        val uploadPath = Paths.get(uploadDir)
         if (!Files.isDirectory(uploadPath)) return
         Files.list(uploadPath).use { files ->
             files

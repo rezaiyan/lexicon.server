@@ -11,8 +11,9 @@ import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import org.springframework.data.domain.PageRequest
 
-/** The weekly progress report shown on the home screen and in the Monday push. */
+/** The weekly progress report shown on the weekly recap and in the Sunday push. */
 @Service
 class WeeklyReportService(
     private val studySessionRepository: StudySessionRepository,
@@ -32,11 +33,15 @@ class WeeklyReportService(
      * Display uses calendar weeks (Mon–Sun) for consistency:
      * - "This week" = Monday to Sunday containing today
      * - "Last week" = the 7 calendar days before this week's Monday
+     *
+     * [day] is the learner's own date: on a Sunday evening west of Greenwich the server is already in
+     * the next week. Dates far from the server's are ignored.
      */
     @Transactional(readOnly = true)
-    fun getWeeklyReport(userId: Long): WeeklyReportResponse {
+    fun getWeeklyReport(userId: Long, day: LocalDate? = null): WeeklyReportResponse {
         val user = userRepository.getReferenceById(userId)
-        val today = LocalDate.now(clock)
+        val serverToday = LocalDate.now(clock)
+        val today = day?.takeIf { it in serverToday.minusDays(MAX_DAYS_BACK)..serverToday.plusDays(1) } ?: serverToday
 
         // Gate: any session in the rolling last 7 days?
         val recencyStartMs = dateToMs(today.minusDays(6))
@@ -93,6 +98,12 @@ class WeeklyReportService(
             bestDay = bestDay,
             weekStartDate = weekStart.toString(),
             weekEndDate = weekEnd.toString(),
+            knownWords = reviewEventRepository
+                .findWordsMasteredInRange(user, currentStartMs, currentEndMs, PageRequest.of(0, MAX_KNOWN_WORDS)),
+            hardestWordBeaten = reviewEventRepository
+                .findBeatenWords(user, currentStartMs, currentEndMs, PageRequest.of(0, 1))
+                .firstOrNull()
+                ?.let { BeatenWordResponse(it.wordText, it.wordTranslation, it.misses.toInt()) },
         )
     }
 
@@ -109,10 +120,17 @@ class WeeklyReportService(
                 dayName = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
                 cardsReviewed = dayCards,
                 accuracyPercent = dayAccuracy,
+                date = date.toString(),
             )
         }
 
     private fun dateToMs(date: LocalDate): Long = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 
     private fun endOfDayMs(date: LocalDate): Long = dateToMs(date.plusDays(1)) - 1
+
+    private companion object {
+        /** A recap opened on Monday still means the week that just ended. */
+        const val MAX_DAYS_BACK = 7L
+        const val MAX_KNOWN_WORDS = 6
+    }
 }

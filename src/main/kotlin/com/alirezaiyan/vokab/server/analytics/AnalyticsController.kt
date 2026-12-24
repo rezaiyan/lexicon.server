@@ -164,9 +164,10 @@ class AnalyticsController(
 
     @GetMapping("/weekly-report")
     fun getWeeklyReport(
-        @AuthenticationPrincipal user: AuthUser
+        @AuthenticationPrincipal user: AuthUser,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) day: LocalDate?,
     ): ResponseEntity<ApiResponse<WeeklyReportResponse>> {
-        val data = weeklyReportService.getWeeklyReport(user.id)
+        val data = weeklyReportService.getWeeklyReport(user.id, day)
         return ResponseEntity.ok(ApiResponse(success = true, data = data))
     }
 }

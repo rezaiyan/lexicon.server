@@ -1,6 +1,5 @@
 package com.alirezaiyan.vokab.server.notification
 
-import io.micrometer.core.instrument.MeterRegistry
 import com.alirezaiyan.vokab.server.notification.NotificationTypeSelector.NotificationType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import com.alirezaiyan.vokab.server.study.UserProgressService
@@ -10,7 +9,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 private val logger = KotlinLogging.logger {}
-private val REVIEW_REMINDER = NotificationType.REVIEW_REMINDER.name
 
 @Service
 class ReviewReminderDispatcher(
@@ -18,9 +16,8 @@ class ReviewReminderDispatcher(
     private val notificationTypeSelector: NotificationTypeSelector,
     private val notificationContentBuilder: NotificationContentBuilder,
     private val userProgressService: UserProgressService,
-    private val pushNotificationService: PushNotificationService,
+    private val pushDelivery: PushDelivery,
     private val clock: Clock,
-    private val meterRegistry: MeterRegistry,
 ) {
     fun dispatchForCurrentHour() {
         val hour = LocalTime.now(clock).hour
@@ -39,22 +36,12 @@ class ReviewReminderDispatcher(
         if (notificationTypeSelector.studiedToday(user)) return
         if (userProgressService.calculateProgressStats(userId).dueCards == 0) return
 
-        val payload = notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER)
-        val results = pushNotificationService.sendNotificationToUser(
-            userId = userId,
-            title = payload.title,
-            body = payload.body,
-            data = payload.data
-        )
-        val sent = results.any { it.success }
-        if (sent) {
+        val payload = notificationContentBuilder.build(user, NotificationType.REVIEW_REMINDER) ?: return
+        // Not recordSend(): these learners have smart pushes off, and its frequency rule would
+        // suppress them for a year
+        if (pushDelivery.send(userId, payload) != null) {
             schedule.lastSentDate = LocalDate.now(clock)
             notificationScheduleRepository.save(schedule)
-            meterRegistry.counter("notifications.sent", "type", REVIEW_REMINDER).increment()
-            logger.info { "Sent REVIEW_REMINDER to user=${user.id}" }
-        } else {
-            meterRegistry.counter("notifications.failed", "type", REVIEW_REMINDER).increment()
-            logger.warn { "Push delivery failed for user=${user.id}, type=REVIEW_REMINDER" }
         }
     }
 }

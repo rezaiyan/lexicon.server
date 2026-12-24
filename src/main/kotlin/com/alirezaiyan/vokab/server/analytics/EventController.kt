@@ -29,4 +29,14 @@ class EventController(
             ResponseEntity.ok(ApiResponse(success = true, message = "Event accepted"))
         }
     }
+
+    /** [EventService.track] absorbs its own failures, so one bad row never makes the app send the batch again. */
+    @PostMapping("/batch")
+    fun trackEvents(
+        @AuthenticationPrincipal user: AuthUser,
+        @Valid @RequestBody request: TrackEventsRequest,
+    ): ResponseEntity<ApiResponse<Unit>> {
+        request.events.forEach { eventService.track(user.id, it) }
+        return ResponseEntity.ok(ApiResponse(success = true))
+    }
 }

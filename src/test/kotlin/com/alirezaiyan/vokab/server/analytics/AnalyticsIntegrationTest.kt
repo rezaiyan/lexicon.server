@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDate
+import org.springframework.data.domain.PageRequest
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -478,6 +479,28 @@ class AnalyticsIntegrationTest {
     }
 
     // ── Language Pair Stats ──────────────────────────────────────────────────
+
+    @Test
+    fun `weekly recap finds the known words and the hardest word beaten`() {
+        createSession(
+            events = listOf(
+                EventData(wordId = 1, wordText = "Brot", rating = 1, previousLevel = 5, newLevel = 6),
+                EventData(wordId = 2, wordText = "doch", rating = 0, previousLevel = 1, newLevel = 0),
+                EventData(wordId = 2, wordText = "doch", rating = 0, previousLevel = 1, newLevel = 0),
+                EventData(wordId = 2, wordText = "doch", rating = 1, previousLevel = 0, newLevel = 1),
+                EventData(wordId = 3, wordText = "Zug", rating = 0, previousLevel = 1, newLevel = 0),
+                EventData(wordId = 3, wordText = "Zug", rating = 0, previousLevel = 1, newLevel = 0),
+                EventData(wordId = 3, wordText = "Zug", rating = 0, previousLevel = 1, newLevel = 0),
+            )
+        )
+        val from = EPOCH_NOV_14 - 1
+        val to = EPOCH_NOV_14 + 1
+
+        assertEquals(listOf("Brot"), reviewEventRepository.findWordsMasteredInRange(user, from, to, PageRequest.of(0, 6)))
+        // "Zug" was missed more often but never moved up
+        val beaten = reviewEventRepository.findBeatenWords(user, from, to, PageRequest.of(0, 1)).single()
+        assertEquals("doch" to 2L, beaten.wordText to beaten.misses)
+    }
 
     @Test
     fun `language pair stats grouped correctly`() {

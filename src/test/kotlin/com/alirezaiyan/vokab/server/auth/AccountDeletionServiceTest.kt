@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
+import java.io.IOException
 import java.util.Optional
 
 class AccountDeletionServiceTest : AuthServiceTestFixture() {
@@ -41,6 +42,19 @@ class AccountDeletionServiceTest : AuthServiceTestFixture() {
             auditLogService.logAccountDeletion(userId, user.email, null)
             userRepository.delete(user)
         }
+    }
+
+    @Test
+    fun `deleteAccount removes the profile photo files and still finishes when that fails`() {
+        val userId = 37L
+        val user = createUser(id = userId, googleId = null)
+        stubDeleteAccount(userId, user)
+        every { avatarService.deleteAvatarFiles(userId) } throws IOException("disk")
+
+        accountDeletionService.deleteAccount(userId)
+
+        verify(exactly = 1) { avatarService.deleteAvatarFiles(userId) }
+        verify(exactly = 1) { userRepository.delete(user) }
     }
 
     @Test

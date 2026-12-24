@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.conversation
 
 import jakarta.persistence.LockModeType
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
@@ -15,6 +16,13 @@ interface ConversationSessionRepository : JpaRepository<ConversationSession, Lon
     fun findByIdAndUserId(id: Long, userId: Long): ConversationSession?
 
     fun existsByUserId(userId: Long): Boolean
+
+    /** Paid conversations nobody said anything in, untouched since [before]. */
+    @Query(
+        "SELECT s FROM ConversationSession s WHERE s.status = :status AND s.turnsUsed = 0 " +
+            "AND s.startSpendId IS NOT NULL AND s.lastTurnAt < :before ORDER BY s.lastTurnAt"
+    )
+    fun findPaidButUnused(status: ConversationStatus, before: Instant, limit: Limit): List<ConversationSession>
 
     /** Row lock for the short write that counts a turn. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

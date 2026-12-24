@@ -10,6 +10,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Paid AI calls accept an `Idempotency-Key`: sent again after a lost connection, they return the first
+  answer (kept for 24 hours) without a new charge
 - Share a tag as a link: a snapshot of its words behind an unguessable address, a public page in nine
   languages, and an endpoint the app reads before adding the list
 - Invite a friend: both get AI credits after the friend's first review. Off until `INVITE_CREDITS` is set
@@ -36,6 +38,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   streak push uses its fixed text in every language
 
 ### Fixed
+- Credits come back when the server stops in the middle of a paid AI call
+- A paid conversation that ends or goes idle before the first turn is refunded
 - Requests sent at the same moment for one conversation are handled one after another, so the first free
   conversation, the paid turns and the recap each count once
 - Push tokens of uninstalled apps are switched off when Firebase reports them as unregistered

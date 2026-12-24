@@ -78,6 +78,7 @@ class ConversationServiceIntegrationTest {
     @Autowired lateinit var memoryService: LearnerMemoryService
     @Autowired lateinit var credits: CreditService
     @Autowired lateinit var transcriptCleanup: TranscriptCleanup
+    @Autowired lateinit var unusedRefunds: UnusedConversationRefunds
 
     private lateinit var user: User
     private lateinit var other: User
@@ -387,6 +388,50 @@ class ConversationServiceIntegrationTest {
         val reply = service.turn(user.requireId(), session.sessionId, ConversationTurnRequest("t-1", "Einen Kaffee"))
         assertEquals(ConversationService.TURNS_PER_BLOCK - 1, reply.turnsLeft)
         assertEquals(before - BLOCK_COST, balance())
+    }
+
+    @Test
+    fun `ending a paid conversation before the first turn gives its credits back once`() {
+        useFreeConversation()
+        val before = balance()
+        val id = start("s-2").sessionId
+        assertTrue(balance() < before)
+
+        service.end(user.requireId(), id)
+        service.end(user.requireId(), id)
+
+        assertEquals(before, balance())
+    }
+
+    @Test
+    fun `a used conversation keeps its price`() {
+        useFreeConversation()
+        val id = start("s-2").sessionId
+        val afterStart = balance()
+        ai.answers += """{"reply": "Gern!", "correction": null}"""
+        service.turn(user.requireId(), id, ConversationTurnRequest("t-1", "Einen Kaffee, bitte"))
+
+        service.end(user.requireId(), id)
+
+        assertEquals(afterStart, balance())
+    }
+
+    @Test
+    fun `an abandoned conversation is refunded once idle and can't be reopened`() {
+        useFreeConversation()
+        val before = balance()
+        val id = start("s-2").sessionId
+
+        unusedRefunds.refundUnused()
+        assertTrue(balance() < before, "still within its idle time")
+
+        val session = sessions.findById(id).orElseThrow()
+        session.lastTurnAt = Instant.now(clock).minus(ConversationService.IDLE_TIMEOUT).minusSeconds(1)
+        sessions.save(session)
+        unusedRefunds.refundUnused()
+
+        assertEquals(before, balance())
+        assertThrows<ConversationExpiredException> { start("s-2") }
     }
 
     @Test

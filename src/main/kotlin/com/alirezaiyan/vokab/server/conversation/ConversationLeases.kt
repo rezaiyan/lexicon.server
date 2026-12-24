@@ -2,6 +2,7 @@ package com.alirezaiyan.vokab.server.conversation
 
 import com.alirezaiyan.vokab.server.shared.AppProperties
 import com.alirezaiyan.vokab.server.shared.RateLimitExceededException
+import com.alirezaiyan.vokab.server.shared.longestAiWork
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -63,7 +64,7 @@ class ConversationLeases(
         while (true) {
             // Whole microseconds, as the database stores them, so release finds the same value
             val now = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
-            val until = now.plus(leaseLength())
+            val until = now.plus(appProperties.openrouter.longestAiWork())
             if (inTx { acquire(now, until) } == 1) return until
             if (System.nanoTime() >= giveUpAt) {
                 // 429, not 409: the app reads every 409 on a turn as "the paid turns are used up"
@@ -73,18 +74,11 @@ class ConversationLeases(
         }
     }
 
-    /** Longer than the slowest work: a turn asks at most twice, and each answer can take several calls. */
-    private fun leaseLength(): Duration =
-        Duration.ofSeconds(appProperties.openrouter.timeoutSeconds * MAX_MODEL_CALLS).plus(LEASE_MARGIN)
-
     private fun inTx(block: () -> Int): Int = tx.execute { block() }
 
     private companion object {
-        /** One answer: a call and its busy retry, then both again when it was cut off (OpenRouterClient). */
-        const val MAX_MODEL_CALLS = 4L
         const val POLL_MILLIS = 200L
         const val RETRY_AFTER_SECONDS = 5L
-        val LEASE_MARGIN: Duration = Duration.ofSeconds(30)
         val MAX_WAIT: Duration = Duration.ofSeconds(30)
     }
 }

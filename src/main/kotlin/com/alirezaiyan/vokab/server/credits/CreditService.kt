@@ -7,6 +7,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -28,6 +29,7 @@ private val logger = KotlinLogging.logger {}
 class CreditService(
     private val walletRepository: CreditWalletRepository,
     private val transactionRepository: CreditTransactionRepository,
+    private val holdRepository: CreditHoldRepository,
     private val properties: CreditProperties,
     private val featureAccessService: FeatureAccessService,
     private val clock: Clock,
@@ -50,7 +52,8 @@ class CreditService(
 
     /**
      * Takes [action]'s cost, allowance first (it expires), then bonus.
-     * Returns null for a free action. Throws [InsufficientCreditsException] when the balance is short.
+     * The spend is on hold until [settle] or [refund]. Returns null for a free action.
+     * Throws [InsufficientCreditsException] when the balance is short.
      */
     @Transactional
     fun spend(userId: Long, action: CreditAction): CreditSpend? {
@@ -72,7 +75,15 @@ class CreditService(
             userId, CreditTransactionType.SPEND,
             allowanceDelta = -fromAllowance, bonusDelta = -fromBonus, action = action,
         )
-        return CreditSpend(transactionId = requireNotNull(entry.id), userId = userId, cost = cost)
+        val spendId = requireNotNull(entry.id)
+        holdRepository.save(CreditHold(spendId, userId, expiresAt = now().plus(HOLD)))
+        return CreditSpend(transactionId = spendId, userId = userId, cost = cost)
+    }
+
+    /** The user got what they paid for: the spend is final. */
+    @Transactional
+    fun settle(spend: CreditSpend) {
+        holdRepository.release(spend.transactionId)
     }
 
     /**
@@ -81,15 +92,16 @@ class CreditService(
      * exceeds the tier's monthly amount.
      */
     @Transactional
-    fun refund(spend: CreditSpend) {
-        val entry = transactionRepository.findById(spend.transactionId).orElse(null)
-        if (entry == null || entry.type != CreditTransactionType.SPEND || entry.userId != spend.userId) {
-            logger.warn { "Ignoring refund of unknown spend ${spend.transactionId} for userId=${spend.userId}" }
+    fun refund(userId: Long, spendId: Long) {
+        val entry = transactionRepository.findById(spendId).orElse(null)
+        if (entry == null || entry.type != CreditTransactionType.SPEND || entry.userId != userId) {
+            logger.warn { "Ignoring refund of unknown spend $spendId for userId=$userId" }
             return
         }
-        val wallet = currentWallet(spend.userId)
+        val wallet = currentWallet(userId)
+        holdRepository.release(spendId)
         // Checked under the wallet lock, so two refunds of one spend can't both pass
-        if (transactionRepository.existsByReferenceId(spend.transactionId)) return
+        if (transactionRepository.existsByReferenceId(spendId)) return
 
         val allowanceBack = if (entry.createdAt.isBefore(wallet.periodStart)) {
             0
@@ -102,9 +114,9 @@ class CreditService(
         wallet.bonusBalance += bonusBack
         wallet.updatedAt = now()
         record(
-            spend.userId, CreditTransactionType.REFUND,
+            userId, CreditTransactionType.REFUND,
             allowanceDelta = allowanceBack, bonusDelta = bonusBack,
-            action = entry.action, referenceId = spend.transactionId,
+            action = entry.action, referenceId = spendId,
         )
     }
 
@@ -248,11 +260,11 @@ class CreditService(
 
     private fun now(): Instant = Instant.now(clock)
 
-    private fun oneMonthAfter(instant: Instant): Instant =
-        instant.atZone(ZoneOffset.UTC).plusMonths(1).toInstant()
-
     private companion object {
         const val NOTE_MAX = 128
+
+        /** Well past the longest AI call with all its retries, so running work is never refunded. */
+        val HOLD: Duration = Duration.ofMinutes(20)
 
         /** Largest single admin grant; a typo shouldn't mint millions of credits. */
         const val MAX_GRANT = 100_000
@@ -261,6 +273,9 @@ class CreditService(
         val USAGE_TYPES = listOf(CreditTransactionType.SPEND, CreditTransactionType.REFUND)
     }
 }
+
+private fun oneMonthAfter(instant: Instant): Instant =
+    instant.atZone(ZoneOffset.UTC).plusMonths(1).toInstant()
 
 data class CreditBalance(
     val tier: AccessLevel,

@@ -182,6 +182,11 @@ Path was previously documented as `/push-notification` with `/register` `/unregi
 | POST | `/suggest-vocabulary` | Yes | AI-generated vocab list from target/native language + level, rate-limited |
 | GET | `/health` | Yes | AI service health/model info |
 
+Paid calls (`/extract-*`, `/translate-text`, `/example-sentence`, `/suggest-vocabulary`) take an optional
+`Idempotency-Key` header (1-64 characters, one per attempt; repeat it when the connection was lost):
+same key → the first answer, no new charge · still running → 409 `REQUEST_IN_PROGRESS` + `Retry-After` ·
+failed → runs again · other request → 422 `IDEMPOTENCY_KEY_REUSED`. Answers are kept for 24 hours.
+
 ---
 
 ## Onboarding — `/onboarding` (`OnboardingController`)

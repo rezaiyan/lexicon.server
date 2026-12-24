@@ -6853,6 +6853,14 @@
     "/api/v1/ai/example-sentence" : {
       "post" : {
         "operationId" : "exampleSentence",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6881,6 +6889,14 @@
     "/api/v1/ai/extract-vocabulary" : {
       "post" : {
         "operationId" : "extractVocabulary",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6909,6 +6925,14 @@
     "/api/v1/ai/extract-words" : {
       "post" : {
         "operationId" : "extractWords",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -6973,6 +6997,14 @@
     "/api/v1/ai/suggest-vocabulary" : {
       "post" : {
         "operationId" : "suggestVocabulary",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -7001,6 +7033,14 @@
     "/api/v1/ai/translate-text" : {
       "post" : {
         "operationId" : "translateText",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {

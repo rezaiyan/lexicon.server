@@ -6,6 +6,7 @@ import com.alirezaiyan.vokab.server.ai.ChatMessage
 import com.alirezaiyan.vokab.server.ai.asPromptLabel
 import com.alirezaiyan.vokab.server.credits.CreditAction
 import com.alirezaiyan.vokab.server.credits.CreditCharger
+import com.alirezaiyan.vokab.server.credits.CreditSpend
 import com.alirezaiyan.vokab.server.shared.ConversationBlockUsedUpException
 import com.alirezaiyan.vokab.server.shared.ConversationExpiredException
 import com.alirezaiyan.vokab.server.shared.UpstreamServiceException
@@ -49,8 +50,12 @@ class ConversationService(
 
     fun start(userId: Long, request: StartConversationRequest): StartConversationResponse =
         leases.forStart(userId) {
-            sessionRepository.findByUserIdAndClientSessionId(userId, request.clientSessionId)?.toStartResponse()
-                ?: open(userId, request)
+            val existing = sessionRepository.findByUserIdAndClientSessionId(userId, request.clientSessionId)
+            when {
+                existing == null -> open(userId, request)
+                existing.isActiveAt(Instant.now(clock)) -> existing.toStartResponse()
+                else -> throw ConversationExpiredException()
+            }
         }
 
     private fun open(userId: Long, request: StartConversationRequest): StartConversationResponse {
@@ -69,7 +74,7 @@ class ConversationService(
             sessionCorrections = emptyList(),
             turnsSinceCorrection = null,
         )
-        val create = {
+        val create = { spend: CreditSpend? ->
             val opening = reply(
                 ConversationPrompts.system(brief),
                 listOf(ChatMessage(ChatMessage.Role.USER, ConversationPrompts.OPENING_CUE)),
@@ -92,15 +97,16 @@ class ConversationService(
                         turnsPaid = TURNS_PER_BLOCK,
                         startedAt = now,
                         lastTurnAt = now,
+                        startSpendId = spend?.transactionId,
                     ),
                 )
             }
         }
         // The first conversation ever is free, so free users can try the partner before paying for it.
         val session = if (isFirstConversation(userId)) {
-            create()
+            create(null)
         } else {
-            creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK) { create() }
+            creditCharger.charge(userId, CreditAction.CONVERSATION_BLOCK, work = create)
         }
         logger.info {
             "Conversation ${session.id} started: userId=$userId, language=$language, scenario=${request.scenario}"
@@ -175,7 +181,10 @@ class ConversationService(
         }
     }
 
-    /** Ends the session; idempotent. The recap is best effort: a failed one leaves it null. */
+    /**
+     * Ends the session; idempotent. The recap is best effort: a failed one leaves it null. When nothing
+     * was said, the learner got nothing for the first block, so its credits go back.
+     */
     fun end(userId: Long, sessionId: Long): EndConversationResponse {
         val session = owned(userId, sessionId)
         if (session.status == ConversationStatus.ENDED) return EndConversationResponse(session.storedRecap())
@@ -196,6 +205,7 @@ class ConversationService(
             fresh.status = ConversationStatus.ENDED
             fresh.endedAt = Instant.now(clock)
             fresh.recap = recap?.let(conversationMapper::writeValueAsString)
+            if (fresh.turnsUsed == 0) fresh.startSpendId?.let { creditCharger.refund(userId, it) }
             review?.let {
                 // Without an estimate, the level they chose is the best guess.
                 val lessons = it.lessons.copy(level = it.lessons.level ?: session.level)

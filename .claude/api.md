@@ -182,6 +182,11 @@ Path was previously documented as `/push-notification` with `/register` `/unregi
 | POST | `/suggest-vocabulary` | Yes | AI-generated vocab list from target/native language + level, rate-limited |
 | GET | `/health` | Yes | AI service health/model info |
 
+Paid calls (`/extract-*`, `/translate-text`, `/example-sentence`, `/suggest-vocabulary`) take an optional
+`Idempotency-Key` header (1-64 characters, one per attempt; repeat it when the connection was lost):
+same key → the first answer, no new charge · still running → 409 `REQUEST_IN_PROGRESS` + `Retry-After` ·
+failed → runs again · other request → 422 `IDEMPOTENCY_KEY_REUSED`. Answers are kept for 24 hours.
+
 ---
 
 ## Onboarding — `/onboarding` (`OnboardingController`)
@@ -232,6 +237,7 @@ Note: earlier docs listed `/suggest-vocabulary` and `/import-vocabulary` here �
 | GET | `/users/lookup?query=` | One user's devices, settings, schedule and last 30 days (id or email) |
 | POST | `/users/{userId}/clear-suppression` | Reset ignore backoff for a user |
 | POST | `/send` | Manual push (`ManualPushRequest`): `audience` USERS (ids/emails) or ALL, `dryRun`, `respectOptOut`. Logged as type `MANUAL` with open tracking |
+| POST | `/tokens/audit?deactivate=false` | Check all active push tokens with a Firebase dry run (nobody gets a push); `deactivate=true` switches off the dead ones |
 | POST | `/jobs/{job}/run` | Run a scheduled job now: SMART_DISPATCH, STREAK_SAVERS, REVIEW_REMINDERS, REFRESH_SCHEDULES, REFRESH_SEGMENTS |
 
 Dashboard UI: `GET /admin-ui/notifications` (+ `.js`, `.css`) serves a static page under a strict CSP (public shell, no data).

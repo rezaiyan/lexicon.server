@@ -48,6 +48,24 @@ interface ReviewEventRepository : JpaRepository<ReviewEvent, Long> {
     )
     fun countWordsMasteredInRange(user: User, startMs: Long, endMs: Long): Long
 
+    @Query(
+        """SELECT e.wordText FROM ReviewEvent e
+           WHERE e.user = :user AND e.newLevel = 6 AND e.previousLevel < 6 AND e.wordText <> ''
+           AND e.reviewedAt >= :startMs AND e.reviewedAt <= :endMs
+           GROUP BY e.wordId, e.wordText ORDER BY MAX(e.reviewedAt) DESC"""
+    )
+    fun findWordsMasteredInRange(user: User, startMs: Long, endMs: Long, pageable: Pageable): List<String>
+
+    /** Words that moved up a level in the range, the most often missed (over all time) first. */
+    @Query(
+        """SELECT e.wordText AS wordText, e.wordTranslation AS wordTranslation, COUNT(e) AS misses
+           FROM ReviewEvent e WHERE e.user = :user AND e.rating < 1 AND e.wordText <> ''
+           AND e.wordId IN (SELECT up.wordId FROM ReviewEvent up WHERE up.user = :user
+               AND up.newLevel > up.previousLevel AND up.reviewedAt >= :startMs AND up.reviewedAt <= :endMs)
+           GROUP BY e.wordId, e.wordText, e.wordTranslation ORDER BY COUNT(e) DESC, e.wordId"""
+    )
+    fun findBeatenWords(user: User, startMs: Long, endMs: Long, pageable: Pageable): List<BeatenWordProjection>
+
     @Query("SELECT AVG(e.responseTimeMs) FROM ReviewEvent e WHERE e.user = :user AND e.responseTimeMs > 0")
     fun getAverageResponseTime(user: User): Double?
 

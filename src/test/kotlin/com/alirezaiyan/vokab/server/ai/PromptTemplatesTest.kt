@@ -27,13 +27,14 @@ class PromptTemplatesTest {
 
     @Test
     fun `an empty block line is dropped and a filled one may span lines`() {
-        val base = mapOf("userName" to "Ada", "currentStreak" to 5, "dueCardsRequirement" to "")
+        val base =
+            mapOf("userName" to "Ada", "totalWords" to 20, "masteredWords" to 3, "dueCards" to 4, "currentStreak" to 5)
 
-        val without = templates.render(Prompt.STREAK_REMINDER, base + ("progressLines" to ""))
-        val with = templates.render(Prompt.STREAK_REMINDER, base + ("progressLines" to "- line one\n- line two"))
+        val without = templates.render(Prompt.DAILY_INSIGHT, base + ("optionalStats" to ""))
+        val with = templates.render(Prompt.DAILY_INSIGHT, base + ("optionalStats" to "- line one\n- line two"))
 
-        assertTrue(without.contains("- Current streak: 5 days\n\nMessage Requirements:"))
-        assertTrue(with.contains("- Current streak: 5 days\n- line one\n- line two\n\nMessage Requirements:"))
+        assertTrue(without.contains("- Current streak: 5 days\n\nWrite exactly"))
+        assertTrue(with.contains("- Current streak: 5 days\n- line one\n- line two\n\nWrite exactly"))
         assertFalse(without.contains("{{"))
     }
 

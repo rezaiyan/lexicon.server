@@ -42,7 +42,7 @@ class DueWordQueriesTest {
         val rows = queries.dueWords(requireNotNull(user.id), nowMs = 1_000L)
 
         assertEquals(
-            listOf(DueWordRow(requireNotNull(oldest.id), 1, 100L), DueWordRow(requireNotNull(later.id), 4, 900L)),
+            listOf(DueWordRow(requireNotNull(oldest.id), 1, 100L, "Hund"), DueWordRow(requireNotNull(later.id), 4, 900L, "Katze")),
             rows,
         )
     }

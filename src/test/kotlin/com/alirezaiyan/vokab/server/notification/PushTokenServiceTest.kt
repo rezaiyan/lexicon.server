@@ -3,6 +3,8 @@ package com.alirezaiyan.vokab.server.notification
 import com.alirezaiyan.vokab.server.user.Platform
 import com.alirezaiyan.vokab.server.user.User
 import com.alirezaiyan.vokab.server.user.UserRepository
+import com.alirezaiyan.vokab.server.user.UserSettings
+import com.alirezaiyan.vokab.server.user.UserSettingsRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -18,13 +20,15 @@ class PushTokenServiceTest {
 
     private lateinit var pushTokenRepository: PushTokenRepository
     private lateinit var userRepository: UserRepository
+    private lateinit var userSettingsRepository: UserSettingsRepository
     private lateinit var pushTokenService: PushTokenService
 
     @BeforeEach
     fun setUp() {
         pushTokenRepository = mockk()
         userRepository = mockk()
-        pushTokenService = PushTokenService(pushTokenRepository, userRepository)
+        userSettingsRepository = mockk()
+        pushTokenService = PushTokenService(pushTokenRepository, userRepository, userSettingsRepository)
     }
 
     // --- registerToken ---
@@ -66,6 +70,21 @@ class PushTokenServiceTest {
             pushTokenRepository.insertTokenIfAbsent(1L, "fcm-token-xyz", Platform.ANDROID.name, "device-abc")
             pushTokenRepository.reassignToken(1L, "fcm-token-xyz", Platform.ANDROID.name, "device-abc")
         }
+    }
+
+    @Test
+    fun `registerToken remembers the language the app runs in`() {
+        val user = createUser(id = 1L)
+        val settings = UserSettings(id = 5L, user = user)
+        every { userRepository.findById(1L) } returns Optional.of(user)
+        every { userSettingsRepository.findByUser(user) } returns settings
+        every { userSettingsRepository.save(settings) } returns settings
+        every { pushTokenRepository.insertTokenIfAbsent(any(), any(), any(), any()) } returns 1
+        every { pushTokenRepository.reassignToken(any(), any(), any(), any()) } returns 1
+
+        pushTokenService.registerToken(1L, "fcm-token-xyz", Platform.ANDROID, "device-abc", language = "de")
+
+        assertEquals("de", settings.languageCode)
     }
 
     @Test

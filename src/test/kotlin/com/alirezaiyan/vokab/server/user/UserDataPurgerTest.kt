@@ -74,7 +74,7 @@ class UserDataPurgerTest {
         "listening_session_words", "refresh_tokens", "passkeys",
         "push_tokens", "daily_insights", "daily_activities", "subscriptions", "user_settings",
         "user_platforms", "notification_schedule", "notification_log", "email_subscriptions",
-        "credit_wallets", "credit_transactions",
+        "credit_wallets", "credit_transactions", "shared_word_lists", "invite_codes",
     )
 
     private fun count(table: String, userId: Long): Int =
@@ -89,6 +89,7 @@ class UserDataPurgerTest {
     ) ?: -1
 
     /** One row in every user-owned table. */
+    @Suppress("LongMethod") // one insert per table
     private fun seedUserWithData(email: String): Long {
         jdbc.update("INSERT INTO users (email, name) VALUES (?, 'Test')", email)
         val id = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long::class.java, email)!!
@@ -105,6 +106,13 @@ class UserDataPurgerTest {
             "INSERT INTO review_events (session_id, user_id, word_id, rating, previous_level, new_level, reviewed_at) VALUES (?, ?, ?, 1, 0, 1, 0)",
             sessionId, id, wordId,
         )
+
+        jdbc.update(
+            "INSERT INTO shared_word_lists (user_id, tag_id, token, name, words, created_at, updated_at) " +
+                "SELECT user_id, id, ?, 'list', '[]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP FROM tags WHERE user_id = ?",
+            "token-$id", id,
+        )
+        jdbc.update("INSERT INTO invite_codes (user_id, code, created_at) VALUES (?, ?, CURRENT_TIMESTAMP)", id, "code-$id")
 
         jdbc.update("INSERT INTO word_rush_games (user_id, client_game_id, played_at) VALUES (?, 'g1', 0)", id)
         jdbc.update(

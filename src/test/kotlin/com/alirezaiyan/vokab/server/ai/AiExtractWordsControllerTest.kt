@@ -12,6 +12,8 @@ import com.alirezaiyan.vokab.server.ai.instructions.UserInstruction
 import com.alirezaiyan.vokab.server.credits.CreditAction
 import com.alirezaiyan.vokab.server.credits.CreditCharger
 import com.alirezaiyan.vokab.server.credits.CreditService
+import com.alirezaiyan.vokab.server.credits.PaidRequestRepository
+import com.alirezaiyan.vokab.server.credits.PaidRequests
 import com.alirezaiyan.vokab.server.credits.CreditSpend
 import com.alirezaiyan.vokab.server.shared.ControllerTestSecurityConfig
 import com.alirezaiyan.vokab.server.shared.InsufficientCreditsException
@@ -48,7 +50,7 @@ import java.time.Instant
 
 @WebMvcTest(AiController::class)
 @ActiveProfiles("test")
-@Import(ControllerTestSecurityConfig::class, VocabularySuggestionService::class, CreditCharger::class, InstructionGuard::class)
+@Import(ControllerTestSecurityConfig::class, VocabularySuggestionService::class, CreditCharger::class, PaidRequests::class, InstructionGuard::class)
 // Needed by the controller and VocabularySuggestionService, unused by these endpoints
 @MockitoBean(types = [DailyInsightService::class, WordService::class])
 /** POST /api/v1/ai/extract-words (v2), including learner instructions and quick picks. */
@@ -69,6 +71,9 @@ class AiExtractWordsControllerTest {
     /** Unstubbed, `spend` returns null (a free action), so the real [CreditCharger] runs the work. */
     @MockitoBean
     private lateinit var creditService: CreditService
+
+    @MockitoBean
+    lateinit var paidRequestRepository: PaidRequestRepository
 
     /** The real [InstructionGuard] runs; only the judge model call is faked. */
     @MockitoBean
@@ -112,7 +117,7 @@ class AiExtractWordsControllerTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.items.length()").value(0))
-        verify(creditService).refund(spend)
+        verify(creditService).refund(spend.userId, spend.transactionId)
     }
 
     @Test

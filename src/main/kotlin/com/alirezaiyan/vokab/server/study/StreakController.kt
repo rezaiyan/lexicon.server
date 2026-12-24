@@ -27,10 +27,9 @@ class StreakController(
     ): ResponseEntity<ApiResponse<StreakResponse>> {
         val count = request?.count ?: 1
         logger.debug { "Recording activity for userId=${user.id}, count=$count" }
-        val updatedUser = streakService.recordActivity(user.id, count)
-        return ResponseEntity.ok(
-            ApiResponse(success = true, data = StreakResponse(currentStreak = updatedUser.currentStreak), message = "Activity recorded successfully")
-        )
+        streakService.recordActivity(user.id, count)
+        val streak = streakService.getUserStreak(user.id).toResponse()
+        return ResponseEntity.ok(ApiResponse(success = true, data = streak, message = "Activity recorded successfully"))
     }
 
     /**
@@ -41,7 +40,8 @@ class StreakController(
     fun getStreak(
         @AuthenticationPrincipal user: AuthUser
     ): ResponseEntity<ApiResponse<StreakResponse>> {
-        val streakInfo = streakService.getUserStreak(user.id)
-        return ResponseEntity.ok(ApiResponse(success = true, data = StreakResponse(currentStreak = streakInfo.currentStreak)))
+        return ResponseEntity.ok(ApiResponse(success = true, data = streakService.getUserStreak(user.id).toResponse()))
     }
+
+    private fun StreakInfo.toResponse() = StreakResponse(currentStreak, coveredDays)
 }

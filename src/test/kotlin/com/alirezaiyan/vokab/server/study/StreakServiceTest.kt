@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.Optional
 import java.util.TimeZone
+import com.alirezaiyan.vokab.server.shared.AppProperties
 
 class StreakServiceTest {
 
@@ -27,14 +28,14 @@ class StreakServiceTest {
     fun setUp() {
         dailyActivityRepository = mockk()
         userRepository = mockk()
-        streakService = StreakService(dailyActivityRepository, userRepository, clock = fixedClock())
+        streakService = StreakService(dailyActivityRepository, userRepository, AppProperties(), clock = fixedClock())
     }
 
     @Test
     fun `getUserStreak uses the UTC date of the clock, not the JVM default zone`() {
         // 23:30 UTC on June 17 is already June 18 in Berlin
         val lateEvening = StreakService(
-            dailyActivityRepository, userRepository,
+            dailyActivityRepository, userRepository, AppProperties(),
             clock = fixedClock(Instant.parse("2026-06-17T23:30:00Z"))
         )
         val user = createUser(id = 1L, currentStreak = 1, longestStreak = 1)
@@ -172,19 +173,18 @@ class StreakServiceTest {
     }
 
     @Test
-    fun `should reset streak to 1 when yesterday has no activity`() {
+    fun `should reset streak to 1 when two days in a row were missed`() {
         // Arrange
         val user = createUser(id = 1L, currentStreak = 5, longestStreak = 10)
         val today = TEST_TODAY
-        // Two days ago is the most recent activity — gap yesterday breaks the chain
-        val twoDaysAgo = today.minusDays(2)
+        val threeDaysAgo = today.minusDays(3)
         val savedUser = createUser(id = 1L, currentStreak = 1, longestStreak = 10)
         every { userRepository.findById(1L) } returns Optional.of(user)
         every { dailyActivityRepository.findByUserAndActivityDate(user, today) } returns Optional.empty()
         every { dailyActivityRepository.save(any<DailyActivity>()) } returns createDailyActivity(user, today)
         every { dailyActivityRepository.findAllByUserOrderByActivityDateDesc(user) } returns listOf(
             createDailyActivity(user, today),
-            createDailyActivity(user, twoDaysAgo)
+            createDailyActivity(user, threeDaysAgo)
         )
         every { userRepository.save(any()) } returns savedUser
 
@@ -291,7 +291,7 @@ class StreakServiceTest {
     }
 
     @Test
-    fun `getUserStreak should return 0 when last activity was not today`() {
+    fun `getUserStreak keeps the streak alive before the first review of the day`() {
         // Arrange
         val today = TEST_TODAY
         val yesterday = today.minusDays(1)
@@ -308,7 +308,7 @@ class StreakServiceTest {
         val result = streakService.getUserStreak(1L)
 
         // Assert
-        assertEquals(0, result.currentStreak)
+        assertEquals(3, result.currentStreak)
     }
 
     @Test

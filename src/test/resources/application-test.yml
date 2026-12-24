@@ -41,3 +41,6 @@ management:
 springdoc:
   api-docs:
     enabled: true
+
+app:
+  identity-hash-key: test-identity-hash-key

@@ -6,9 +6,11 @@ import com.alirezaiyan.vokab.server.analytics.insightsscreen.CoachCardDto
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.CoachRule
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.LearnerSnapshot
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.card
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.countText
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.gatedAccuracyPct
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.bestHour
 import com.alirezaiyan.vokab.server.analytics.insightsscreen.reviewsByDate
+import com.alirezaiyan.vokab.server.analytics.insightsscreen.text
 import org.springframework.stereotype.Component
 
 @Component
@@ -24,9 +26,9 @@ class StreakAtRiskRule : CoachRule {
         if (studiedToday || !studiedYesterday) return null
         return card(
             snapshot,
-            title = "Keep your ${snapshot.currentStreak}-day streak alive",
-            body = "A few minutes of review today keeps it going.",
-            action = CoachActionDto(CoachActionKind.START_REVIEW, label = "Review now"),
+            title = snapshot.countText("coach.streakAtRisk.title", snapshot.currentStreak),
+            body = snapshot.text("coach.streakAtRisk.body"),
+            action = CoachActionDto(CoachActionKind.START_REVIEW, label = snapshot.text("action.reviewNow")),
         )
     }
 
@@ -48,9 +50,13 @@ class BestTimeRule : CoachRule {
             ?: return null
         return card(
             snapshot,
-            title = "Your sharpest study hour",
-            body = "You get $accuracy% right at this hour, compared with $overall% overall.",
-            action = CoachActionDto(CoachActionKind.ENABLE_REMINDER, label = "Remind me daily", hour = hour),
+            title = snapshot.text("coach.bestTime.title"),
+            body = snapshot.text("coach.bestTime.body", accuracy, overall),
+            action = CoachActionDto(
+                CoachActionKind.ENABLE_REMINDER,
+                label = snapshot.text("action.remindDaily"),
+                hour = hour,
+            ),
         )
     }
 

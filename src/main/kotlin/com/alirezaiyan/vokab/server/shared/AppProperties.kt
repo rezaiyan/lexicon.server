@@ -2,6 +2,8 @@ package com.alirezaiyan.vokab.server.shared
 
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Configuration
+import java.math.BigDecimal
+import java.time.Duration
 
 @Configuration
 @ConfigurationProperties(prefix = "app")
@@ -23,6 +25,19 @@ data class AppProperties(
     var aiInstructions: AiInstructionsConfig = AiInstructionsConfig(),
     var mcp: McpConfig = McpConfig(),
     var passkey: PasskeyConfig = PasskeyConfig(),
+    var streak: StreakConfig = StreakConfig(),
+    var links: LinksConfig = LinksConfig(),
+    var conversation: ConversationConfig = ConversationConfig(),
+    /** Secret for hashing sign-in identities after an account deletion (see `BenefitClaims`). Blank = off. */
+    var identityHashKey: String = "",
+)
+
+/** Links shared from the app. [baseUrl] is the web app's address; Caddy routes the public pages here. */
+data class LinksConfig(var baseUrl: String = "https://hamava.alirezaiyan.com")
+
+data class StreakConfig(
+    /** One missed day in seven doesn't end a streak. Off = every missed day does. */
+    var forgiving: Boolean = true,
 )
 
 /** Passkey (WebAuthn) relying party. Changing [rpId] orphans every passkey already created. */
@@ -33,7 +48,7 @@ data class PasskeyConfig(
      */
     var rpId: String = "lexicon.alirezaiyan.com",
     /** Shown by some credential providers next to the account. */
-    var rpName: String = "Lexicon",
+    var rpName: String = "Hamava",
     /** Android app allowed to use the passkeys. */
     var androidPackage: String = "com.alirezaiyan.vokab",
     /** SHA-256 of each Android signing certificate, `AA:BB:…` as keytool and Play Console print it (comma-separated). */
@@ -68,6 +83,8 @@ private fun androidOrigin(sha256Fingerprint: String): String {
 data class McpConfig(
     /** Public origin clients reach us at; the issuer of MCP tokens and base of every OAuth URL. */
     var issuer: String = "http://localhost:8080",
+    /** Older public origins that keep working, each under its own name, for apps connected there. */
+    var previousIssuers: List<String> = emptyList(),
     /** RSA JWK (with private part) signing MCP tokens; created on first start. Never the app's JWT key. */
     var signingKeyPath: String = "./keys/mcp-signing-key.json",
     /** Short-lived access tokens; every client also gets a rotating refresh token. */
@@ -107,12 +124,35 @@ data class OpenRouterConfig(
     var model: String = "anthropic/claude-haiku-4.5",
     /** Model for second-opinion checks (the rescue copy judge); blank = [model]. */
     var judgeModel: String = "",
+    /** Model for the voice partner's replies and recap; blank = [model]. */
+    var conversationModel: String = "",
+    /** OpenRouter reasoning effort for the voice partner (none, minimal, low...); blank = model default. */
+    var conversationReasoning: String = "",
     var timeoutSeconds: Long = 60,
     /**
      * `max_tokens` for calls whose answer is a few sentences or a small JSON object. Long answers
      * (photo extraction, vocabulary lists, rescue copy) have their own, larger cap in `AiOperation`.
      */
     var maxTokens: Int = 1024,
+    /** Model to try when the main one is down or rate-limited; blank = none. The voice partner falls back to [model]. */
+    var fallbackModel: String = "",
+    /** Most all AI calls together may cost per UTC day; past it they fail until midnight. 0 = no limit. */
+    var dailyBudgetUsd: BigDecimal = BigDecimal.TEN,
+)
+
+/**
+ * Longer than one answer from the model can take: a call and its busy retry, then both again when it was
+ * cut off (OpenRouterClient), plus a margin. Work still marked as running after this died with its server.
+ */
+fun OpenRouterConfig.longestAiWork(): Duration =
+    Duration.ofSeconds(timeoutSeconds * MAX_CALLS_PER_ANSWER).plus(AI_WORK_MARGIN)
+
+private const val MAX_CALLS_PER_ANSWER = 4L
+private val AI_WORK_MARGIN: Duration = Duration.ofSeconds(30)
+
+data class ConversationConfig(
+    /** Days a voice conversation's transcript is kept after its last turn. 0 = forever. */
+    var transcriptRetentionDays: Long = 90,
 )
 
 data class AppleConfig(
@@ -176,12 +216,18 @@ data class VocabularyConfig(
 
 /**
  * Per-user call limits for the paid AI endpoints. Each limit resets in full every [windowMinutes].
- * Photo extraction has its own, smaller limit because each call costs more.
+ * Photo extraction has its own, smaller limit because each call costs more. The daily limits sit far
+ * above what a month's credits buy in real use; they bound calls that end up refunded, which credits don't.
  */
 data class RateLimitProperties(
     var windowMinutes: Long = 5,
     var photoCalls: Long = 20,
     var aiCalls: Long = 50,
+    /** Starting, talking in and ending voice conversations. */
+    var conversationCalls: Long = 60,
+    var photoCallsPerDay: Long = 150,
+    var aiCallsPerDay: Long = 400,
+    var conversationCallsPerDay: Long = 700,
     /** Sign-in attempts (Google, Apple, CI token) per IP per minute. */
     var authPerMinute: Long = 20,
     /** Token refreshes per IP per minute. */
@@ -219,12 +265,44 @@ data class NotificationsConfig(
     )
 }
 
+/**
+ * The admin bot and its forum chat (Ops HQ). Bots, chats and topic ids are registered in
+ * ~/projects/telegram-hub/registry.json; this bot owns the webhook, so nothing else may poll it.
+ */
 data class TelegramConfig(
     var botToken: String = "",
     var chatId: String = "",
     /** Telegram echoes it in `X-Telegram-Bot-Api-Secret-Token`; blank rejects every webhook call. */
-    var webhookSecret: String = ""
+    var webhookSecret: String = "",
+    var topics: TelegramTopics = TelegramTopics(),
 )
+
+/** Message thread id of each admin topic; 0 posts to the chat's General topic (or a plain chat). */
+data class TelegramTopics(
+    var users: Long = 0,
+    var alerts: Long = 0,
+    var digests: Long = 0,
+    var support: Long = 0,
+) {
+    fun threadOf(topic: AdminTopic): Long? = when (topic) {
+        AdminTopic.USERS -> users
+        AdminTopic.ALERTS -> alerts
+        AdminTopic.DIGESTS -> digests
+        AdminTopic.SUPPORT -> support
+    }.takeIf { it > 0 }
+}
+
+/** Where an admin message belongs in the Ops HQ chat. */
+enum class AdminTopic {
+    /** Sign-ups, sign-ins. */
+    USERS,
+    /** Needs attention now. */
+    ALERTS,
+    /** Scheduled summaries. */
+    DIGESTS,
+    /** Support chat; replies there come back through the webhook. */
+    SUPPORT,
+}
 
 data class GeoLocationConfig(
     var databasePath: String = ""

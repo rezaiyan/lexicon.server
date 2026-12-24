@@ -5,6 +5,7 @@ import com.alirezaiyan.vokab.server.shared.JpaEntity
 
 @Entity
 @Table(name = "user_settings")
+@Suppress("LongParameterList") // one constructor parameter per column
 class UserSettings(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,6 +33,10 @@ class UserSettings(
 
     @Column(nullable = false)
     var notificationFrequency: String = "DAILY",
+
+    /** The learner picked [dailyReminderTime] themselves, so it beats the learned send hour. */
+    @Column(nullable = false)
+    var reminderTimeChosen: Boolean = false,
 
     /** IANA zone id from the device; null until a client reports it. */
     @Column(length = 64)

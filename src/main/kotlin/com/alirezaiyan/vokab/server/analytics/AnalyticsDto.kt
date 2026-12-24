@@ -216,10 +216,22 @@ data class WeeklyReportResponse(
     val bestDay: BestDayResponse?,
     val weekStartDate: String,
     val weekEndDate: String,
+    /** A few of the words that became known this week, newest first. */
+    val knownWords: List<String> = emptyList(),
+    /** The word missed most often of those that moved up a level this week. */
+    val hardestWordBeaten: BeatenWordResponse? = null,
 )
 
 data class BestDayResponse(
     val dayName: String,
     val cardsReviewed: Int,
     val accuracyPercent: Double,
+    /** ISO date, so clients can name the day in the learner's language. */
+    val date: String? = null,
+)
+
+data class BeatenWordResponse(
+    val wordText: String,
+    val wordTranslation: String,
+    val misses: Int,
 )

@@ -26,16 +26,23 @@ class ModularityTest {
         // and, for practice nudges, when Word Rush and Listening were last used (read-only queries)
         "analytics" to setOf("listening", "subscription", "user", "wordrush", "words"),
         "auth" to setOf("admin", "notification", "subscription", "user"),
-        // Reads the access level to size the monthly allowance
-        "credits" to setOf("subscription"),
+        // Voice partner: model calls go through ai and are paid in credits; due words seed the conversation;
+        // whether the free one was used in an earlier account comes from user
+        "conversation" to setOf("ai", "credits", "user", "words"),
+        // Reads the access level to size the monthly allowance, and what an earlier account already received;
+        // a finished review round (an analytics event) earns the day's credit
+        "credits" to setOf("analytics", "subscription", "user"),
         "email" to setOf(),
+        // Pays both sides in credits after the friend's first review (an analytics event)
+        "invites" to setOf("analytics", "credits", "user"),
         "listening" to setOf("user"),
         // MCP tools are a second front door onto the word and progress services, like the REST
         // controllers; its OAuth sign-in verifies Google ID tokens and finds the existing account
         "mcp" to setOf("analytics", "auth", "user", "words"),
-        "notification" to setOf("ai", "analytics", "study", "subscription", "user"),
+        // Tells the inviter that both got their credits (an invites event)
+        "notification" to setOf("ai", "analytics", "invites", "study", "subscription", "user"),
         "shared" to setOf(),
-        "study" to setOf("notification", "user", "words"),
+        "study" to setOf("user", "words"),
         "subscription" to setOf("user"),
         // Pushes support replies to the user; reads the user's display name and email for the admin label
         "support" to setOf("notification", "user"),

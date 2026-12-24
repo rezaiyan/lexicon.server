@@ -239,7 +239,7 @@ class OnboardingControllerTest {
     }
 
     @Test
-    fun `POST preferences should limit items to configured suggestion count`() {
+    fun `POST preferences should limit items to the configured count and serve the same options again without the AI budget`() {
         val bucket = createAllowedBucket()
         `when`(rateLimitConfig.getOnboardingBucket(org.mockito.ArgumentMatchers.anyString())).thenReturn(bucket)
 
@@ -250,21 +250,26 @@ class OnboardingControllerTest {
         `when`(aiService.generateVocabularyFromPreferences(
             targetLanguage = "German",
             currentLevel = "beginner",
-            nativeLanguage = "English",
+            nativeLanguage = "Persian",
             interests = emptyList(),
             count = 50,
         )).thenReturn(manyItems)
 
-        val request = createPreferencesRequest()
+        // Its own language pair: the stored list outlives this test
+        val request = createPreferencesRequest().copy(nativeLanguage = "Persian")
+        val budget = globalBucket(capacity = 1)
+        `when`(rateLimitConfig.getOnboardingGlobalBucket()).thenReturn(budget)
 
-        mockMvc.perform(
-            post("/api/v1/onboarding/preferences")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request))
-        )
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.success").value(true))
-            .andExpect(jsonPath("$.data.items.length()").value(50))
+        repeat(2) {
+            mockMvc.perform(
+                post("/api/v1/onboarding/preferences")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(request))
+            )
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items.length()").value(50))
+        }
     }
 
     @Test

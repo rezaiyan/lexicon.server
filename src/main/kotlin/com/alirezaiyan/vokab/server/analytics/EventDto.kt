@@ -1,9 +1,13 @@
 package com.alirezaiyan.vokab.server.analytics
 
 import com.fasterxml.jackson.annotation.JsonIgnore
+import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
+
+/** Most events the app may send in one call. */
+const val MAX_EVENTS_PER_BATCH = 100
 
 /** Limits on [TrackEventRequest.properties], which is stored as JSON on every event row. */
 const val MAX_EVENT_PROPERTIES = 50
@@ -33,3 +37,9 @@ data class TrackEventRequest(
             key.length <= MAX_EVENT_PROPERTY_KEY_LENGTH && value.length <= MAX_EVENT_PROPERTY_VALUE_LENGTH
         }
 }
+
+data class TrackEventsRequest(
+    @field:Valid
+    @field:Size(min = 1, max = MAX_EVENTS_PER_BATCH)
+    val events: List<TrackEventRequest>,
+)

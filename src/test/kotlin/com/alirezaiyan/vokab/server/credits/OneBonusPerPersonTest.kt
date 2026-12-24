@@ -65,14 +65,14 @@ class OneBonusPerPersonTest {
     fun `someone who comes back gets no second signup bonus and only what is left of the month`() {
         val name = unique()
         val first = join(name)
-        credits.spend(first, CreditAction.PHOTO_EXTRACTION) // 4 of the 5 free ones
+        credits.spend(first, CreditAction.PHOTO_EXTRACTION) // 3 of the 5 free ones
         val periodEnd = credits.balance(first).periodEndsAt
 
         deletion.deleteAccount(first)
         val balance = credits.balance(join(name))
 
         assertEquals(0, balance.bonusBalance)
-        assertEquals(1, balance.allowanceRemaining)
+        assertEquals(2, balance.allowanceRemaining)
         assertEquals(periodEnd, balance.periodEndsAt)
     }
 
@@ -86,21 +86,21 @@ class OneBonusPerPersonTest {
         credits.spend(second, CreditAction.TEXT_TRANSLATION)
         deletion.deleteAccount(second)
 
-        assertEquals(0, credits.balance(join(name)).balance)
+        assertEquals(1, credits.balance(join(name)).balance)
     }
 
     @Test
     fun `an upgrade after coming back is reduced by what was used before`() {
         val name = unique()
         val first = join(name, premium = true)
-        repeat(20) { credits.spend(first, CreditAction.CONVERSATION_BLOCK) } // 200 of 300
+        repeat(10) { credits.spend(first, CreditAction.CONVERSATION_BLOCK) } // 150 of 300
         deletion.deleteAccount(first)
 
         val second = join(name)
         assertEquals(0, credits.balance(second).allowanceRemaining)
         makePremium(second)
 
-        assertEquals(100, credits.balance(second).allowanceRemaining)
+        assertEquals(150, credits.balance(second).allowanceRemaining)
     }
 
     @Test
@@ -166,16 +166,16 @@ class OneBonusPerPersonTest {
         val a = join(unique(), premium = true)
         val b = join(unique())
         credits.balance(b)
-        repeat(20) { credits.spend(a, CreditAction.CONVERSATION_BLOCK) } // 200 of 300
+        repeat(10) { credits.spend(a, CreditAction.CONVERSATION_BLOCK) } // 150 of 300
         val periodEnd = credits.balance(a).periodEndsAt
 
         transfer(from = a, to = b)
-        await { credits.balance(b).allowanceRemaining == 100 }
+        await { credits.balance(b).allowanceRemaining == 150 }
         assertEquals(periodEnd, credits.balance(b).periodEndsAt)
 
-        repeat(5) { credits.spend(b, CreditAction.CONVERSATION_BLOCK) } // 50 more
+        repeat(5) { credits.spend(b, CreditAction.CONVERSATION_BLOCK) } // 75 more
         transfer(from = b, to = a)
-        await { credits.balance(a).allowanceRemaining == 50 }
+        await { credits.balance(a).allowanceRemaining == 75 }
     }
 
     private fun transfer(from: Long, to: Long) {

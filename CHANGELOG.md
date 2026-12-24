@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- A day with a finished review earns 1 credit, up to 12 a month (`CREDITS_STUDY_REWARD`, `CREDITS_STUDY_REWARD_LIMIT`)
 - Paid AI calls accept an `Idempotency-Key`: sent again after a lost connection, they return the first
   answer (kept for 24 hours) without a new charge
 - Share a tag as a link: a snapshot of its words behind an unguessable address, a public page in nine
@@ -22,6 +23,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   switches off those of uninstalled apps with `deactivate=true`
 
 ### Changed
+- AI prices follow what each call costs: a photo 3 (was 4), a word list 2 (was 3), 20 conversation turns 15 (was 10)
+- AI credits are called "ava" in pushes and on the invite page, as in the apps
 - One-time benefits are per person: someone who deletes their account and comes back within a year continues
   their credit month and gets no second signup bonus or free conversation. Needs `IDENTITY_HASH_KEY`
 - A subscription restored on another account brings the rest of its monthly credits and its reset date

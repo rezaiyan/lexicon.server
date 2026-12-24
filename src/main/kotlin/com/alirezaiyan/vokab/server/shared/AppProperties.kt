@@ -190,12 +190,18 @@ data class VocabularyConfig(
 
 /**
  * Per-user call limits for the paid AI endpoints. Each limit resets in full every [windowMinutes].
- * Photo extraction has its own, smaller limit because each call costs more.
+ * Photo extraction has its own, smaller limit because each call costs more. The daily limits sit far
+ * above what a month's credits buy in real use; they bound calls that end up refunded, which credits don't.
  */
 data class RateLimitProperties(
     var windowMinutes: Long = 5,
     var photoCalls: Long = 20,
     var aiCalls: Long = 50,
+    /** Starting, talking in and ending voice conversations. */
+    var conversationCalls: Long = 60,
+    var photoCallsPerDay: Long = 150,
+    var aiCallsPerDay: Long = 400,
+    var conversationCallsPerDay: Long = 700,
     /** Sign-in attempts (Google, Apple, CI token) per IP per minute. */
     var authPerMinute: Long = 20,
     /** Token refreshes per IP per minute. */

@@ -2,6 +2,9 @@ package com.alirezaiyan.vokab.server.conversation
 
 import com.alirezaiyan.vokab.server.shared.ApiResponse
 import com.alirezaiyan.vokab.server.shared.AuthUser
+import com.alirezaiyan.vokab.server.shared.RateLimitConfig
+import com.alirezaiyan.vokab.server.shared.consumeOrThrow
+import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -15,12 +18,15 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+private val logger = KotlinLogging.logger {}
+
 /** Voice conversation partner: the app sends transcribed text, gets the partner's spoken replies. */
 @RestController
 @RequestMapping("/api/v1/conversations")
 class ConversationController(
     private val conversationService: ConversationService,
     private val memoryService: LearnerMemoryService,
+    private val rateLimitConfig: RateLimitConfig,
 ) {
 
     /** What the partner remembers about the learner in [language]. */
@@ -52,22 +58,31 @@ class ConversationController(
     fun start(
         @AuthenticationPrincipal user: AuthUser,
         @Valid @RequestBody request: StartConversationRequest,
-    ): ResponseEntity<ApiResponse<StartConversationResponse>> =
-        ResponseEntity.status(HttpStatus.CREATED)
+    ): ResponseEntity<ApiResponse<StartConversationResponse>> {
+        consumeRateLimit(user)
+        return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse(success = true, data = conversationService.start(user.id, request)))
+    }
 
     @PostMapping("/{id}/turns")
     fun turn(
         @AuthenticationPrincipal user: AuthUser,
         @PathVariable id: Long,
         @Valid @RequestBody request: ConversationTurnRequest,
-    ): ResponseEntity<ApiResponse<PartnerReplyDto>> =
-        ResponseEntity.ok(ApiResponse(success = true, data = conversationService.turn(user.id, id, request)))
+    ): ResponseEntity<ApiResponse<PartnerReplyDto>> {
+        consumeRateLimit(user)
+        return ResponseEntity.ok(ApiResponse(success = true, data = conversationService.turn(user.id, id, request)))
+    }
 
     @PostMapping("/{id}/end")
     fun end(
         @AuthenticationPrincipal user: AuthUser,
         @PathVariable id: Long,
-    ): ResponseEntity<ApiResponse<EndConversationResponse>> =
-        ResponseEntity.ok(ApiResponse(success = true, data = conversationService.end(user.id, id)))
+    ): ResponseEntity<ApiResponse<EndConversationResponse>> {
+        consumeRateLimit(user)
+        return ResponseEntity.ok(ApiResponse(success = true, data = conversationService.end(user.id, id)))
+    }
+
+    private fun consumeRateLimit(user: AuthUser) = rateLimitConfig.getConversationBucket(user.id)
+        .consumeOrThrow { logger.warn { "Rate limit exceeded for userId=${user.id} on conversations" } }
 }

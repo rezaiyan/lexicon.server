@@ -40,6 +40,9 @@ All secrets + env-specific values injected via env vars. Without `DATABASE_URL` 
 | `CI_TEST_EMAIL` | `ci-maestro@test.vokab.dev` | CI test user email |
 | `TEST_EMAILS` | — | Unused (no longer bypasses the `active` check) |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL |
+| `AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY` | `150` | Photo extractions per user per day |
+| `AI_RATE_LIMIT_AI_CALLS_PER_DAY` | `400` | Text AI calls per user per day |
+| `AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY` | `700` | Conversation calls (start, turn, end) per user per day |
 
 ## AppProperties (Kotlin)
 

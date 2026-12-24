@@ -1,6 +1,7 @@
 package com.alirezaiyan.vokab.server.notification
 
 import com.alirezaiyan.vokab.server.analytics.NotificationOpenedEvent
+import com.alirezaiyan.vokab.server.invites.InviteRewarded
 import com.alirezaiyan.vokab.server.subscription.SubscriptionBillingIssue
 import com.alirezaiyan.vokab.server.subscription.SubscriptionChange
 import org.springframework.modulith.events.ApplicationModuleListener
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component
 class NotificationEventListeners(
     private val notificationEngagementService: NotificationEngagementService,
     private val pushNotificationService: PushNotificationService,
+    private val pushLanguage: PushLanguage,
 ) {
 
     @ApplicationModuleListener
@@ -21,12 +23,26 @@ class NotificationEventListeners(
     /** Asks the user to fix their payment method before the store's grace period ends. */
     @ApplicationModuleListener
     fun on(event: SubscriptionBillingIssue) {
+        val texts = pushLanguage.textsFor(event.userId)
         pushNotificationService.sendNotificationToUser(
             userId = event.userId,
-            title = BILLING_ISSUE_TITLE,
-            body = BILLING_ISSUE_BODY,
+            title = texts["billing.title"],
+            body = texts["billing.body"],
             data = mapOf("type" to BILLING_ISSUE_PUSH_TYPE),
             category = NotificationCategory.SYSTEM,
+        )
+    }
+
+    /** The friend is in the app and sees the credits; the inviter would not know. */
+    @ApplicationModuleListener
+    fun on(event: InviteRewarded) {
+        val texts = pushLanguage.textsFor(event.inviterId)
+        pushNotificationService.sendNotificationToUser(
+            userId = event.inviterId,
+            title = texts["invite.rewarded.title"],
+            body = texts["invite.rewarded.body", event.credits],
+            data = mapOf("type" to INVITE_REWARDED_PUSH_TYPE),
+            category = NotificationCategory.USER,
         )
     }
 
@@ -42,8 +58,6 @@ class NotificationEventListeners(
     companion object {
         const val SUBSCRIPTION_UPDATED_PUSH_TYPE = "subscription_updated"
         const val BILLING_ISSUE_PUSH_TYPE = "billing_issue"
-        private const val BILLING_ISSUE_TITLE = "Payment problem"
-        private const val BILLING_ISSUE_BODY =
-            "We couldn't renew your Lexicon Premium. Update your payment method in the store to keep it."
+        const val INVITE_REWARDED_PUSH_TYPE = "invite_rewarded"
     }
 }

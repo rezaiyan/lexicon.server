@@ -40,12 +40,20 @@ class UserSettingsService(
         current.themeMode = dto.themeMode
         current.notificationsEnabled = dto.notificationsEnabled
         current.reviewRemindersEnabled = dto.reviewRemindersEnabled
-        current.dailyReminderTime = dto.dailyReminderTime
+        val chosen = dto.reminderTimeChosen ?: current.reminderTimeChosen
+        // Older clients always send a default time: it must not replace one picked on another device
+        val time = if (chosen && dto.reminderTimeChosen == null) current.dailyReminderTime else dto.dailyReminderTime
+        val sendHourMayChange = chosen != current.reminderTimeChosen || (chosen && time != current.dailyReminderTime)
+        current.dailyReminderTime = time
+        current.reminderTimeChosen = chosen
         current.notificationFrequency = dto.notificationFrequency
         // Older clients don't send a timezone: keep the stored one. Unknown zone ids are ignored.
         dto.timezone?.takeIf { notificationTimingService.utcOffsetHours(it) != null }
             ?.let { applyTimezone(userId, current, it) }
-        return repo.save(current).toDto(null, null)
+        val saved = repo.save(current)
+        // A picked time must hold from today, not from the next nightly refresh.
+        if (sendHourMayChange) notificationTimingService.refreshSendHour(userId)
+        return saved.toDto(null, null)
     }
 
     /** @throws IllegalArgumentException for an unknown zone id (→ 400) */
@@ -75,6 +83,7 @@ private fun UserSettings.toDto(
     notificationsEnabled = notificationsEnabled,
     reviewRemindersEnabled = reviewRemindersEnabled,
     dailyReminderTime = dailyReminderTime,
+    reminderTimeChosen = reminderTimeChosen,
     notificationFrequency = notificationFrequency,
     timezone = timezone,
     optimalSendHour = schedule?.optimalSendHour,

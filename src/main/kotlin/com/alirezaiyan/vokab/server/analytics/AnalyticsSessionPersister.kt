@@ -1,5 +1,7 @@
 package com.alirezaiyan.vokab.server.analytics
 
+import com.alirezaiyan.vokab.server.shared.DomainEvent
+import com.alirezaiyan.vokab.server.shared.DomainEventPublisher
 import com.alirezaiyan.vokab.server.user.UserRepository
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Clock
@@ -9,6 +11,9 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 private val logger = KotlinLogging.logger {}
+
+/** A learner's very first review reached the server. */
+data class FirstReviewRecorded(val userId: Long, override val occurredAt: Instant) : DomainEvent
 
 /**
  * Saves a single analytics session and its events in its own independent transaction.
@@ -25,6 +30,7 @@ class AnalyticsSessionPersister(
     private val studySessionRepository: StudySessionRepository,
     private val reviewEventRepository: ReviewEventRepository,
     private val userRepository: UserRepository,
+    private val eventPublisher: DomainEventPublisher,
     private val clock: Clock,
 ) {
 
@@ -76,8 +82,10 @@ class AnalyticsSessionPersister(
             reviewEventRepository.saveAll(events)
 
             if (user.firstReviewAt == null) {
-                user.firstReviewAt = Instant.now(clock)
+                val now = Instant.now(clock)
+                user.firstReviewAt = now
                 userRepository.save(user)
+                eventPublisher.publish(FirstReviewRecorded(userId, now))
             }
 
             true

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Style check before every push: CI fails on detekt, and that was its most common failure.
+# Enable once per clone: git config core.hooksPath .githooks
+# shortcut: checks the working tree, not the pushed commit; switch to a temp worktree if that misleads.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if [ -x /usr/libexec/java_home ]; then
+  JAVA_HOME=$(/usr/libexec/java_home -v 21) || exit 1 # Gradle fails on newer default JDKs
+  export JAVA_HOME
+fi
+./gradlew detekt --quiet || {
+  echo "Push stopped: fix the detekt issues above first." >&2
+  exit 1
+}

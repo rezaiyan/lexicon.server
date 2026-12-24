@@ -219,7 +219,7 @@
           <span class="small muted">${esc(p.angle)} · ${esc(p.wordIds.length)} words · ${esc(p.promptVersion)} · ${esc(fmtTime(p.createdAt))}</span></div>
       </div>
       <div class="row mb12">
-        <div class="preview fixed"><div class="app">Lexicon</div><div class="t">${esc(p.title)}</div><div class="b">${esc(p.body)}</div></div>
+        <div class="preview fixed"><div class="app">Hamava</div><div class="t">${esc(p.title)}</div><div class="b">${esc(p.body)}</div></div>
         <div class="grow small">${outros || '<span class="muted">No outros (shown only when they pass the tone rules).</span>'}</div>
       </div>
       ${candidates}

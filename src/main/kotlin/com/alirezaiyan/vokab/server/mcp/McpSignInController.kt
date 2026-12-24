@@ -34,17 +34,18 @@ class McpSignInController(
     private val rateLimits: RateLimitConfig,
     private val appProperties: AppProperties,
 ) {
+    private val issuers = McpIssuers(appProperties.mcp)
     private val securityContextRepository = HttpSessionSecurityContextRepository()
     private val requestCache = HttpSessionRequestCache()
 
     @GetMapping(McpAuthorizationServerConfig.LOGIN_PATH, produces = ["text/html;charset=UTF-8"])
-    fun loginPage(response: HttpServletResponse): String {
+    fun loginPage(request: HttpServletRequest, response: HttpServletResponse): String {
         response.setHeader("Content-Security-Policy", LOGIN_PAGE_CSP)
         response.setHeader("Referrer-Policy", "no-referrer")
         val mcp = appProperties.mcp
         return McpLoginPage.render(
             apiKey = mcp.firebaseWebApiKey,
-            authDomain = mcp.firebaseAuthDomain,
+            authDomain = issuers.authDomain(request, mcp.firebaseAuthDomain),
             projectId = mcp.firebaseProjectId,
             sessionPath = McpAuthorizationServerConfig.SESSION_PATH,
         )
@@ -56,14 +57,14 @@ class McpSignInController(
         request: HttpServletRequest,
         response: HttpServletResponse,
     ): ResponseEntity<McpSignInResponse> = when {
-        !isSameOrigin(request.getHeader(HttpHeaders.ORIGIN)) ->
-            refuse(HttpStatus.FORBIDDEN, "Sign in from the Lexicon page")
+        !isSameOrigin(request) ->
+            refuse(HttpStatus.FORBIDDEN, "Sign in from the Hamava page")
         !rateLimits.getAuthBucket(clientIp(request)).tryConsume(1) ->
             refuse(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts, try again in a minute")
         else -> when (val result = oauthService.signIn(body.idToken)) {
             McpOAuthService.SignInResult.InvalidToken -> refuse(HttpStatus.UNAUTHORIZED, "Google sign-in failed")
             McpOAuthService.SignInResult.NoAccount ->
-                refuse(HttpStatus.FORBIDDEN, "No Lexicon account uses this Google account. Sign up in the app first.")
+                refuse(HttpStatus.FORBIDDEN, "No Hamava account uses this Google account. Sign up in the app first.")
             is McpOAuthService.SignInResult.SignedIn ->
                 ResponseEntity.ok(startSession(result.userId, request, response))
         }
@@ -96,9 +97,9 @@ class McpSignInController(
         return uri.rawQuery?.let { "$AUTHORIZE_PATH?$it" } ?: AUTHORIZE_PATH
     }
 
-    private fun isSameOrigin(origin: String?): Boolean {
-        val actual = origin?.let { runCatching { URI(it) }.getOrNull() } ?: return false
-        val expected = URI(appProperties.mcp.issuer)
+    private fun isSameOrigin(request: HttpServletRequest): Boolean {
+        val actual = request.getHeader(HttpHeaders.ORIGIN)?.let { runCatching { URI(it) }.getOrNull() } ?: return false
+        val expected = URI(issuers.of(request))
         return actual.scheme == expected.scheme && actual.host == expected.host && actual.port == expected.port
     }
 

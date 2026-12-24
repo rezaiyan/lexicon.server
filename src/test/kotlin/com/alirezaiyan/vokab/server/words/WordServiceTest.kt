@@ -65,6 +65,8 @@ class WordServiceTest {
         assertEquals(10L, result[0].id)
         assertEquals("apple", result[0].originalWord)
         assertEquals("Apfel", result[0].translation)
+        // Clients show "Added on" from this; without it every synced word read "Added —".
+        assertEquals(word.createdAt.toEpochMilli(), result[0].createdAt)
     }
 
     // ── upsert ────────────────────────────────────────────────────────────────

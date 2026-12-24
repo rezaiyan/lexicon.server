@@ -5,10 +5,16 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 /** A due word, enough to pick a bite from. */
-data class DueWordRow(val wordId: Long, val level: Int, /** Epoch millis. */ val nextReviewDate: Long)
+data class DueWordRow(
+    val wordId: Long,
+    val level: Int,
+    /** Epoch millis. */
+    val nextReviewDate: Long,
+    val text: String = "",
+)
 
-/** A short review a due push offers: [wordIds] in session order. */
-data class DueBite(val wordIds: List<Long>, val minutes: Int, val mostlyKnown: Boolean) {
+/** A short review a due push offers: [wordIds] in session order, opening with [firstWord]. */
+data class DueBite(val wordIds: List<Long>, val minutes: Int, val mostlyKnown: Boolean, val firstWord: String = "") {
 
     /**
      * Like a comeback rescue, a due push asks for a few minutes, not the whole backlog: quoting
@@ -32,6 +38,7 @@ data class DueBite(val wordIds: List<Long>, val minutes: Int, val mostlyKnown: B
                 wordIds = ordered.map { it.wordId },
                 minutes = maxOf(1, (ordered.size * SECONDS_PER_WORD + 59) / 60),
                 mostlyKnown = easyPicks.size * 2 > ordered.size,
+                firstWord = ordered.first().text,
             )
         }
     }
@@ -48,13 +55,14 @@ class DueWordQueries(private val jdbc: NamedParameterJdbcTemplate) {
                 wordId = rs.getLong("id"),
                 level = rs.getInt("level"),
                 nextReviewDate = rs.getLong("next_review_date"),
+                text = rs.getString("original_word"),
             )
         }
 
     private companion object {
         /** Enough candidates for any bite without loading a huge backlog. */
         const val DUE_WORDS_SQL = """
-            SELECT id, level, next_review_date
+            SELECT id, level, next_review_date, original_word
             FROM words
             WHERE user_id = :userId AND next_review_date <= :nowMs
             ORDER BY next_review_date, id

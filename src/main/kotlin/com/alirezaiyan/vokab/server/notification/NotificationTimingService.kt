@@ -30,9 +30,10 @@ class NotificationTimingService(
     }
 
     /**
-     * Computes the UTC hour with the highest review activity for a user.
+     * The UTC hour to send at: the time the learner picked, else the hour with the most reviews.
      *
      * Algorithm:
+     * 0. A time the learner picked in settings wins, with full confidence.
      * 1. Load all ReviewEvent.reviewedAt timestamps from the past 90 days.
      * 2. Group by UTC hour → frequency histogram [0..23].
      * 3. If enough data: return the peak hour.
@@ -44,6 +45,8 @@ class NotificationTimingService(
      */
     @Transactional(readOnly = true)
     fun computeOptimalHour(userId: Long): Pair<Int, Int> {
+        if (hasPickedTime(userId)) return Pair(getFallbackHour(userId), 100)
+
         val since = Instant.now(clock).minus(LOOKBACK_DAYS, ChronoUnit.DAYS)
         val timestamps = reviewEventRepository.findReviewedAtByUserIdSince(userId, since.toEpochMilli())
 
@@ -95,6 +98,21 @@ class NotificationTimingService(
             }
         }
         return bestOffset
+    }
+
+    private fun hasPickedTime(userId: Long): Boolean =
+        userSettingsRepository.findByUserId(userId)?.reminderTimeChosen == true
+
+    /** Applies a changed reminder setting at once; without a schedule yet, the nightly job creates one. */
+    @Transactional
+    fun refreshSendHour(userId: Long) {
+        val schedule = notificationScheduleRepository.findByUserId(userId) ?: return
+        val (hour, confidence) = computeOptimalHour(userId)
+        schedule.optimalSendHour = hour
+        schedule.dataConfidence = confidence
+        schedule.lastComputedAt = Instant.now(clock)
+        schedule.updatedAt = Instant.now(clock)
+        notificationScheduleRepository.save(schedule)
     }
 
     private fun getFallbackHour(userId: Long): Int {
@@ -149,7 +167,8 @@ class NotificationTimingService(
             runCatching {
                 val existing = notificationScheduleRepository.findByUser(user)
                 val reportedOffset = utcOffsetHours(userSettingsRepository.findByUserId(user.requireId())?.timezone)
-                if (existing?.lastComputedAt?.isAfter(sevenDaysAgo) == true) {
+                // A picked local time moves with the clocks, so its UTC hour is worked out every night
+                if (existing?.lastComputedAt?.isAfter(sevenDaysAgo) == true && !hasPickedTime(user.requireId())) {
                     // Send hour is still fresh, but follow DST shifts of a reported zone nightly
                     if (reportedOffset != null && reportedOffset != existing.timezoneOffsetHrs) {
                         existing.timezoneOffsetHrs = reportedOffset

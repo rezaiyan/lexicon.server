@@ -1,6 +1,8 @@
 package com.alirezaiyan.vokab.server.auth
 
 import com.alirezaiyan.vokab.server.subscription.RevenueCatClient
+import com.alirezaiyan.vokab.server.user.AvatarService
+import com.alirezaiyan.vokab.server.user.BenefitClaims
 import com.alirezaiyan.vokab.server.user.UserDataPurger
 import com.alirezaiyan.vokab.server.user.UserRepository
 import com.google.firebase.auth.FirebaseAuth
@@ -15,6 +17,8 @@ private val logger = KotlinLogging.logger {}
 class AccountDeletionService(
     private val userRepository: UserRepository,
     private val userDataPurger: UserDataPurger,
+    private val benefitClaims: BenefitClaims,
+    private val avatarService: AvatarService,
     private val revenueCatClient: RevenueCatClient,
     private val appleTokenClient: AppleTokenClient,
     private val deviceDataWipe: DeviceDataWipe,
@@ -24,7 +28,8 @@ class AccountDeletionService(
 
     /**
      * Deletes third-party identities (Firebase, RevenueCat), revokes the user's Apple tokens, tells
-     * devices to clear local data, then deletes every owned row and finally the user row.
+     * devices to clear local data, then deletes every owned row and finally the user row. What stays is
+     * a hashed note of the one-time benefits received ([BenefitClaims]) and the audit record.
      *
      * Revoking the Apple token is what App Review requires of account deletion, and it unlinks the app
      * from the user's Apple ID, so signing up again shares name and email again. Only possible for a
@@ -70,8 +75,13 @@ class AccountDeletionService(
             type = "account_deleted",
         )
 
+        benefitClaims.remember(user)
         val purged = userDataPurger.purge(userId)
         logger.info { "Purged data for userId=$userId: ${purged.filterValues { it > 0 }}" }
+
+        // Photos are files served publicly, not rows, so the purge above does not reach them.
+        runCatching { avatarService.deleteAvatarFiles(userId) }
+            .onFailure { logger.warn(it) { "Failed to delete profile photo files for userId=$userId" } }
 
         // The audit log has no FK to users, so this record survives the deletion.
         auditLogService.logAccountDeletion(userId, user.email, null)

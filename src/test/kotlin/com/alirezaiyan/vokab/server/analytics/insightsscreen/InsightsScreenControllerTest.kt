@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 
 @WebMvcTest(InsightsScreenController::class)
 @ActiveProfiles("test")
@@ -41,7 +42,7 @@ class InsightsScreenControllerTest {
 
     @Test
     fun `GET insights-screen passes the parsed zone`() {
-        `when`(service.build(1L, ZoneId.of("Asia/Tokyo"))).thenReturn(response)
+        `when`(service.build(1L, ZoneId.of("Asia/Tokyo"), Locale.ENGLISH)).thenReturn(response)
 
         mockMvc.perform(get("/api/v1/analytics/insights-screen").param("tz", "Asia/Tokyo").with(authentication(auth)))
             .andExpect(status().isOk)
@@ -51,12 +52,23 @@ class InsightsScreenControllerTest {
 
     @Test
     fun `invalid or missing tz falls back to UTC`() {
-        `when`(service.build(1L, ZoneOffset.UTC)).thenReturn(response)
+        `when`(service.build(1L, ZoneOffset.UTC, Locale.ENGLISH)).thenReturn(response)
 
         mockMvc.perform(get("/api/v1/analytics/insights-screen").param("tz", "Mars/Olympus").with(authentication(auth)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.hero.week.length()").value(7))
         mockMvc.perform(get("/api/v1/analytics/insights-screen").with(authentication(auth)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.hero.week.length()").value(7))
+    }
+
+    @Test
+    fun `Accept-Language picks the copy language`() {
+        `when`(service.build(1L, ZoneOffset.UTC, Locale.GERMAN)).thenReturn(response)
+
+        mockMvc.perform(
+            get("/api/v1/analytics/insights-screen").header("Accept-Language", "de-DE").with(authentication(auth))
+        )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.hero.week.length()").value(7))
     }

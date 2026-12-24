@@ -37,6 +37,9 @@ class NotificationAdminControllerTest {
     @MockitoBean
     private lateinit var manualPushService: ManualPushService
 
+    @MockitoBean
+    private lateinit var pushTokenAudit: PushTokenAudit
+
     private val admin = UsernamePasswordAuthenticationToken(
         "ali-cli", null, listOf(SimpleGrantedAuthority("ROLE_ADMIN"))
     )
@@ -54,6 +57,18 @@ class NotificationAdminControllerTest {
         }.andExpect { status { isForbidden() } }
 
         verify(manualPushService, never()).send(anyArg())
+    }
+
+    @Test
+    fun `the token audit changes nothing unless asked to`() {
+        `when`(pushTokenAudit.run(false)).thenReturn(PushTokenAuditDto(5, emptyMap(), 4, 3, 2, 0))
+
+        mockMvc.post("/admin/notifications/tokens/audit") { with(authentication(admin)) }.andExpect {
+            status { isOk() }
+            jsonPath("$.data.dead") { value(2) }
+        }
+
+        verify(pushTokenAudit, never()).run(true)
     }
 
     @Test

@@ -62,11 +62,11 @@ spring:
     mcp:
       server:
         enabled: ${MCP_ENABLED:false}
-        name: lexicon
+        name: hamava
         version: 0.1.0
         protocol: STATELESS
         instructions: >-
-          Lexicon is the learner's vocabulary notebook. Use these tools to look up the words and
+          Hamava is the learner's vocabulary notebook. Use these tools to look up the words and
           tags they have saved. Word levels run from 0 (new) to 6 (mastered).
 
   h2:
@@ -116,10 +116,23 @@ app:
     base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
     model: ${OPENROUTER_MODEL:anthropic/claude-haiku-4.5}
     judge-model: ${OPENROUTER_JUDGE_MODEL:}
+    # The voice partner (replies + recap); blank = model. Haiku 4.5 missed most mistakes and made its own;
+    # Sonnet 5.5 corrects reliably at the same speed for ~2.4x the cost (2026-12-18 eval, ConversationEvalTest).
+    conversation-model: ${OPENROUTER_CONVERSATION_MODEL:anthropic/claude-sonnet-5.5}
+    # Sonnet 5.5 can't turn reasoning off; minimal keeps a voice reply under ~2 s. Blank = model default.
+    conversation-reasoning: ${OPENROUTER_CONVERSATION_REASONING:minimal}
     timeout-seconds: ${OPENROUTER_TIMEOUT_SECONDS:60}
     # max_tokens for short answers (insights, reminders, translation, judges). Photo extraction and
     # vocabulary suggestions (8192) and comeback rescue (2048) have their own caps in AiOperation.
     max-tokens: ${OPENROUTER_MAX_TOKENS:1024}
+    # Tried when the main model is down or rate-limited. Blank = none (the voice partner uses `model`).
+    fallback-model: ${OPENROUTER_FALLBACK_MODEL:}
+    # All AI calls stop until midnight UTC once today's cost reaches this, with an admin alert. 0 = no limit.
+    daily-budget-usd: ${AI_DAILY_BUDGET_USD:10}
+
+  conversation:
+    # Days a voice conversation's transcript is kept after its last turn; recap and memory stay. 0 = forever.
+    transcript-retention-days: ${CONVERSATION_TRANSCRIPT_RETENTION_DAYS:90}
 
   apple:
     # Accepted `aud` values for Apple ID tokens (iOS bundle id; add a Services ID if web sign-in ships).
@@ -136,26 +149,37 @@ app:
     # Can be overridden via VOCABULARY_SUGGESTION_COUNT in the environment.
     suggestionCount: ${VOCABULARY_SUGGESTION_COUNT:50}
 
-  # AI credits (see CreditService). Allowances reset monthly per tier and never roll over; the
+  # AI credits, "ava" in the apps (see CreditService). Allowances reset monthly per tier and never roll over; the
   # signup bonus never expires. The app reads costs and allowances from GET /api/v1/credits.
   credits:
     signup-bonus: ${CREDITS_SIGNUP_BONUS:15}
     free-monthly-allowance: ${CREDITS_FREE_MONTHLY:5}
     trial-monthly-allowance: ${CREDITS_TRIAL_MONTHLY:30}
     premium-monthly-allowance: ${CREDITS_PREMIUM_MONTHLY:300}
+    # One finished review round a day earns this many bonus credits, up to the limit a calendar month
+    study-reward: ${CREDITS_STUDY_REWARD:1}
+    study-reward-monthly-limit: ${CREDITS_STUDY_REWARD_LIMIT:12}
     costs:
       # One flat price per source, own words or not; the _GUIDED actions only label the ledger
-      PHOTO_EXTRACTION: ${CREDITS_COST_PHOTO:4}
-      PHOTO_EXTRACTION_GUIDED: ${CREDITS_COST_PHOTO:4}
-      AI_SUGGESTION: ${CREDITS_COST_SUGGESTION:3}
-      AI_SUGGESTION_GUIDED: ${CREDITS_COST_SUGGESTION:3}
+      PHOTO_EXTRACTION: ${CREDITS_COST_PHOTO:3}
+      PHOTO_EXTRACTION_GUIDED: ${CREDITS_COST_PHOTO:3}
+      AI_SUGGESTION: ${CREDITS_COST_SUGGESTION:2}
+      AI_SUGGESTION_GUIDED: ${CREDITS_COST_SUGGESTION:2}
       TEXT_TRANSLATION: ${CREDITS_COST_TRANSLATION:1}
+      # A block of voice-conversation turns (ConversationService.TURNS_PER_BLOCK), recap included
+      CONVERSATION_BLOCK: ${CREDITS_COST_CONVERSATION:15}
+      EXAMPLE_SENTENCE: ${CREDITS_COST_EXAMPLE:1}
 
   # Per-user call limits on the AI endpoints; each limit resets in full every window.
   rate-limit:
     window-minutes: ${AI_RATE_LIMIT_WINDOW_MINUTES:5}
     photo-calls: ${AI_RATE_LIMIT_PHOTO_CALLS:20}
     ai-calls: ${AI_RATE_LIMIT_AI_CALLS:50}
+    conversation-calls: ${AI_RATE_LIMIT_CONVERSATION_CALLS:60}
+    # Per user per day; also bounds calls that end up refunded
+    photo-calls-per-day: ${AI_RATE_LIMIT_PHOTO_CALLS_PER_DAY:150}
+    ai-calls-per-day: ${AI_RATE_LIMIT_AI_CALLS_PER_DAY:400}
+    conversation-calls-per-day: ${AI_RATE_LIMIT_CONVERSATION_CALLS_PER_DAY:700}
     # Per-IP sign-in (/auth/google, /apple, /ci-token) and /auth/refresh + /auth/logout limits, per minute
     auth-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:20}
     refresh-per-minute: ${REFRESH_RATE_LIMIT_PER_MINUTE:60}
@@ -187,6 +211,22 @@ app:
 
   features:
     push-notifications-enabled: ${PUSH_NOTIFICATIONS_ENABLED:true}
+
+  links:
+    base-url: ${LINKS_BASE_URL:https://hamava.alirezaiyan.com}
+
+  # Secret (openssl rand -hex 32) for hashing who already got the one-time benefits when an account is
+  # deleted (see BenefitClaims). Empty = not remembered. Never change it: that forgets everyone.
+  identity-hash-key: ${IDENTITY_HASH_KEY:}
+
+  # Invite a friend: credits each of the two gets after the friend's first review. 0 = feature off.
+  invites:
+    credits: ${INVITE_CREDITS:0}
+    max-rewarded: ${INVITE_MAX_REWARDED:10}
+
+  streak:
+    # One missed day in seven does not end a streak
+    forgiving: ${STREAK_FORGIVING:true}
 
   firebase:
     # Service account JSON file for push notifications; FIREBASE_CREDENTIALS_JSON (the JSON itself) wins
@@ -235,6 +275,12 @@ app:
         bot-token: ${TELEGRAM_ADMIN_BOT_TOKEN:}
         chat-id: ${TELEGRAM_ADMIN_CHAT_ID:}
         webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+        # Ops HQ forum topic thread ids (telegram-hub registry.json); unset/0 = General topic
+        topics:
+          users: ${TELEGRAM_TOPIC_USERS:0}
+          alerts: ${TELEGRAM_TOPIC_ALERTS:0}
+          digests: ${TELEGRAM_TOPIC_DIGESTS:0}
+          support: ${TELEGRAM_TOPIC_SUPPORT:0}
 
   geolocation:
     database-path: ${GEOLITE2_COUNTRY_DB_PATH:}
@@ -242,6 +288,7 @@ app:
   # OAuth 2.1 for MCP clients (only active with MCP_ENABLED=true)
   mcp:
     issuer: ${MCP_ISSUER:http://localhost:8080}
+    previous-issuers: ${MCP_PREVIOUS_ISSUERS:}
     signing-key-path: ${MCP_SIGNING_KEY_PATH:./keys/mcp-signing-key.json}
     allowed-origins: ${MCP_ALLOWED_ORIGINS:}
     firebase-web-api-key: ${MCP_FIREBASE_WEB_API_KEY:}

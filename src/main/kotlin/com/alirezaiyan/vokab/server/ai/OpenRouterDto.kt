@@ -3,6 +3,8 @@ package com.alirezaiyan.vokab.server.ai
 import com.alirezaiyan.vokab.server.ai.instructions.UserInstruction
 import com.alirezaiyan.vokab.server.study.ProgressStatsDto
 import jakarta.validation.Valid
+import jakarta.validation.constraints.Max
+import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import jakarta.validation.constraints.NotNull
@@ -64,6 +66,25 @@ data class TranslateTextResponse(
     val translation: String
 )
 
+/** One saved word to write an example sentence for. */
+data class ExampleSentenceRequest(
+    @field:NotBlank(message = "Word is required")
+    @field:Size(max = MAX_EXAMPLE_WORD_LENGTH)
+    val word: String,
+    @field:Size(max = MAX_EXAMPLE_WORD_LENGTH)
+    val translation: String = "",
+    @field:NotBlank(message = "Language is required")
+    @field:Size(max = MAX_LANGUAGE_LENGTH)
+    val language: String,
+    @field:NotBlank(message = "Native language is required")
+    @field:Size(max = MAX_LANGUAGE_LENGTH)
+    val nativeLanguage: String,
+)
+
+data class ExampleSentenceResponse(val sentence: String, val translation: String)
+
+const val MAX_EXAMPLE_WORD_LENGTH = 200
+
 // --- Suggest vocabulary by language preferences ---
 
 data class SuggestVocabularyRequest(
@@ -94,7 +115,15 @@ data class SuggestVocabularyRequest(
     /** The learner's own words; screened by the instruction guard and charged as guided suggestions. */
     @field:Size(max = UserInstruction.MAX_LENGTH)
     override val instructions: String? = null,
+
+    /** How many words the client asks for; a number in [instructions] wins. Older clients omit it. */
+    @field:Min(1)
+    @field:Max(MAX_SUGGESTION_COUNT)
+    val count: Int? = null,
 ) : GuidedAiRequest
+
+/** Above any configured `app.vocabulary.suggestion-count`, which is the real limit. */
+const val MAX_SUGGESTION_COUNT = 100L
 
 /**
  * Public onboarding preferences payload.

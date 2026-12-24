@@ -55,7 +55,7 @@ class SharedListController(
     @GetMapping("$SHARED_LIST_PATH/{token}")
     fun page(@PathVariable token: String, request: HttpServletRequest): ResponseEntity<String> {
         rateLimits.getPublicLinkBucket(request.clientAddress()).consumeOrThrow()
-        val list = sharedLists.open(token) ?: return page.notFound(request)
+        val list = sharedLists.open(token) ?: return page.notFound()
         return page.render(
             request,
             PublicPage.Content(

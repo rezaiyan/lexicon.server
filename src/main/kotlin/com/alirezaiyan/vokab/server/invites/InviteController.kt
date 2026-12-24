@@ -44,7 +44,7 @@ class InviteController(
     @GetMapping("$INVITE_PATH/{code}")
     fun page(@PathVariable code: String, request: HttpServletRequest): ResponseEntity<String> {
         rateLimits.getPublicLinkBucket(request.clientAddress()).consumeOrThrow()
-        val credits = inviteService.creditsFor(code) ?: return page.notFound(request)
+        val credits = inviteService.creditsFor(code) ?: return page.notFound()
         return page.render(
             request,
             PublicPage.Content(

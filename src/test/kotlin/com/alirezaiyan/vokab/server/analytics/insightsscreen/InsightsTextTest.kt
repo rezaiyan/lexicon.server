@@ -16,7 +16,7 @@ class InsightsTextTest {
 
     @Test
     fun `every language has exactly the English keys`() {
-        listOf("insights", "links", "notifications").forEach { bundle ->
+        listOf("insights", "notifications").forEach { bundle ->
             val english = keys(bundle, "")
             AppText.SUPPORTED.filter { it.language != "en" }.forEach { locale ->
                 assertEquals(english, keys(bundle, "_${locale.language}"), "${bundle}_${locale.language}.properties")

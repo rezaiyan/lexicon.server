@@ -41,31 +41,29 @@ class PublicPage(private val appProperties: AppProperties) {
     )
 
     fun render(request: HttpServletRequest, content: Content): ResponseEntity<String> {
-        val locale = localeOf(request)
-        val title = content.title ?: text(locale, content.titleKey)
-        val subtitle = text(locale, content.subtitleKey, content.subtitleArg)
+        val title = content.title ?: text(content.titleKey)
+        val subtitle = text(content.subtitleKey, content.subtitleArg)
         val body = buildString {
             append("<h1 dir=\"auto\">${escape(title)}</h1><p>${escape(subtitle)}</p>")
             if (content.cards.isNotEmpty()) {
-                content.hintKey?.let { append("<p class=\"hint\">${escape(text(locale, it))}</p>") }
+                content.hintKey?.let { append("<p class=\"hint\">${escape(text(it))}</p>") }
                 append("<div class=\"cards\">")
                 content.cards.forEach { append(it.html()) }
                 append("</div>")
-                if (content.more > 0) append("<p>${escape(text(locale, "list.more", content.more))}</p>")
+                if (content.more > 0) append("<p>${escape(text("list.more", content.more))}</p>")
             }
-            append(button(request, text(locale, content.actionKey), content))
-            append("<p class=\"about\">${escape(text(locale, "page.about"))}</p>")
+            append(button(request, text(content.actionKey), content))
+            append("<p class=\"about\">${escape(text("page.about"))}</p>")
         }
-        return respond(HttpStatus.OK, locale, title, subtitle, body, "${appProperties.links.baseUrl}${content.path}")
+        return respond(HttpStatus.OK, title, subtitle, body, "${appProperties.links.baseUrl}${content.path}")
     }
 
-    fun notFound(request: HttpServletRequest): ResponseEntity<String> {
-        val locale = localeOf(request)
-        val title = text(locale, "gone.title")
-        val subtitle = text(locale, "gone.text")
+    fun notFound(): ResponseEntity<String> {
+        val title = text("gone.title")
+        val subtitle = text("gone.text")
         val body = "<h1>${escape(title)}</h1><p>${escape(subtitle)}</p>" +
-            "<a class=\"button\" href=\"$SITE\">${escape(text(locale, "gone.action"))}</a>"
-        return respond(HttpStatus.NOT_FOUND, locale, title, subtitle, body, url = null)
+            "<a class=\"button\" href=\"$SITE\">${escape(text("gone.action"))}</a>"
+        return respond(HttpStatus.NOT_FOUND, title, subtitle, body, url = null)
     }
 
     private fun Card.html(): String =
@@ -95,7 +93,6 @@ class PublicPage(private val appProperties: AppProperties) {
 
     private fun respond(
         status: HttpStatus,
-        locale: Locale,
         title: String,
         description: String,
         body: String,
@@ -106,12 +103,11 @@ class PublicPage(private val appProperties: AppProperties) {
             "<meta name=\"apple-itunes-app\" content=\"app-id=$APP_STORE_ID, app-argument=${escape(it)}\">"
         }
         val html = document(
-            language = locale.language,
             banner = appBanner.orEmpty(),
             title = escape(title),
             description = escape(description),
             body = body,
-            report = escape(text(locale, "page.report")),
+            report = escape(text("page.report")),
         )
         return ResponseEntity.status(status)
             .contentType(MediaType("text", "html", Charsets.UTF_8))
@@ -122,13 +118,9 @@ class PublicPage(private val appProperties: AppProperties) {
             .body(html)
     }
 
-    private fun localeOf(request: HttpServletRequest): Locale =
-        request.locales.asSequence()
-            .firstNotNullOfOrNull { wanted -> AppText.SUPPORTED.find { it.language == wanted.language } }
-            ?: Locale.ENGLISH
-
-    private fun text(locale: Locale, key: String, arg: Int? = null): String =
-        if (arg == null) AppText.get("links", locale, key) else AppText.get("links", locale, key, arg)
+    /** The app is in English only, and so are the pages that lead to it. */
+    private fun text(key: String, arg: Int? = null): String =
+        if (arg == null) AppText.get("links", Locale.ENGLISH, key) else AppText.get("links", Locale.ENGLISH, key, arg)
 
     private companion object {
         const val APP_STORE_ID = "6753774009"
@@ -143,7 +135,6 @@ class PublicPage(private val appProperties: AppProperties) {
         /** Every value is HTML already: callers escape learners' text. */
         @Suppress("LongParameterList") // the blanks of one page
         fun document(
-            language: String,
             banner: String,
             title: String,
             description: String,
@@ -151,7 +142,7 @@ class PublicPage(private val appProperties: AppProperties) {
             report: String,
         ): String = """
 <!doctype html>
-<html lang="$language" dir="${if (language == "fa") "rtl" else "ltr"}">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

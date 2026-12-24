@@ -39,6 +39,7 @@ class VocabularySuggestionService(
      * Signed-in user: also drops words the user already has. Words store language codes ("de") while
      * prompts use names ("German"), so [targetLanguageCode] is used for that lookup when given.
      */
+    @Suppress("LongParameterList") // what the app sends for one suggestion
     fun suggestForUser(
         userId: Long,
         targetLanguage: String,

@@ -8,6 +8,7 @@ import com.alirezaiyan.vokab.server.user.User
 
 @Entity
 @Table(name = "notification_schedule")
+@Suppress("LongParameterList") // one constructor parameter per column
 class NotificationSchedule(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     override val id: Long = 0,

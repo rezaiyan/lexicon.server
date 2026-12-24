@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName") // the rules are the functions; the status is what they return
+
 package com.alirezaiyan.vokab.server.study
 
 import java.time.LocalDate

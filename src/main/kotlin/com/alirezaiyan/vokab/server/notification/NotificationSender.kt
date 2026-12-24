@@ -100,7 +100,9 @@ class FirebaseNotificationSender(
         tokens.chunked(MAX_BATCH).flatMap { batch ->
             val messages = batch.map { messageBuilder.buildSilent(it, mapOf("type" to "token_check")) }
             FirebaseMessaging.getInstance().sendEach(messages, true).responses
-                .map { response -> if (response.isSuccessful) null else TokenRejection(response.exception?.messagingErrorCode) }
+                .map { response ->
+                    if (response.isSuccessful) null else TokenRejection(response.exception?.messagingErrorCode)
+                }
         }
 
     private fun deliver(token: String, message: () -> Message): NotificationResponse =
